@@ -1,5 +1,5 @@
 // Cache offline do Treino do Bruce. Suba a versão a cada atualização dos arquivos.
-const CACHE = 'bruce-v3';
+const CACHE = 'bruce-v4';
 const ARQUIVOS = ['./', 'index.html', 'style.css', 'data.js', 'vendor/firebase.js', 'config.js', 'nuvem.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

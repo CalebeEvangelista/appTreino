@@ -469,7 +469,7 @@
       '<button class="btn" data-ir="treino/' + dHoje.id + '">' + botaoMissao + '</button></div>' +
       checkin +
       '<div class="grade" style="margin-bottom:12px"><button class="btn sec" data-ir="historico">Evolução</button><button class="btn sec" style="margin-top:0" data-ir="relatorio">Relatório</button></div>' +
-      (window.AndroidPonte ? '' : '<div class="grade" style="margin-bottom:12px"><button class="btn sec" data-ir="plano">Planos</button><button class="btn sec" style="margin-top:0" data-ir="estatisticas">Estatísticas</button></div>') +
+      (window.AndroidPonte ? '' : '<div class="grade" style="margin-bottom:12px"><button class="btn sec" data-ir="plano">Planos</button><button class="btn sec" style="margin-top:0" data-ir="estatisticas">Painel</button></div>') +
       '<h2>Todos os dias</h2><div class="lista-dias">' + outros + '</div>' +
       '<button class="btn sec" data-ir="backup" style="margin-top:14px">Backup e dados</button>' +
       '<div class="assin">O RESULTADO FALA.</div>';
@@ -956,6 +956,23 @@
   let RASC = null, DIA_ED = 'seg';
   const TIPOS = [['carga', 'Carga × reps'], ['tempo', 'Tempo (s)'], ['distancia', 'Carga × metros'], ['check', 'Só marcar']];
   const EQUIPS = [['barra', 'Barra'], ['halter', 'Halter'], ['maquina', 'Máquina'], ['polia', 'Polia'], ['corpo', 'Peso do corpo']];
+  /* grupo muscular: o campo `grupo` do exercício manda; sem ele, deduz pelo nome (só para o painel) */
+  const GRUPOS = [['peito', 'Peito'], ['costas', 'Costas'], ['ombros', 'Ombros'], ['biceps', 'Bíceps'], ['triceps', 'Tríceps'],
+    ['pernas', 'Pernas'], ['gluteos', 'Glúteos'], ['core', 'Core'], ['outros', 'Outros']];
+  const NOME_GRUPO = Object.fromEntries(GRUPOS);
+  function grupoDe(ex) {
+    if (ex.grupo && NOME_GRUPO[ex.grupo]) return ex.grupo;
+    const n = String(ex.nome || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    if (/triceps/.test(n)) return 'triceps';
+    if (/rosca/.test(n)) return 'biceps';
+    if (/crucifixo inverso|face pull|desenvolvimento|elevacao (lateral|frontal)/.test(n)) return 'ombros';
+    if (/supino|crucifixo|crossover|peck|flexao/.test(n)) return 'peito';
+    if (/puxada|remada|pulldown|barra fixa|serrote|hiperextensao|lombar/.test(n)) return 'costas';
+    if (/pelvica|gluteo|abdutora/.test(n)) return 'gluteos';
+    if (/abdominal|prancha|pallof|elevacao de pernas|farmer/.test(n)) return 'core';
+    if (/agachamento|leg|bulgaro|stiff|extensora|flexora|adutora|gemeos|panturrilha|tibial|afundo|passada|terra/.test(n)) return 'pernas';
+    return 'outros';
+  }
   const slug = (t) => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24);
   const novoId = (p) => p + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
   const opts = (l, v) => l.map(([k, r]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + r + '</option>').join('');
@@ -1004,6 +1021,7 @@
           '<label>Descanso (s)<input class="inp" data-k="descanso" inputmode="numeric" value="' + esc(ex.descanso) + '"></label>' +
           '<label>Tipo<select class="inp" data-k="tipo">' + opts(TIPOS, ex.tipo) + '</select></label>' +
           (ex.tipo === 'check' || ex.tipo === 'tempo' ? '' : '<label>Equipamento<select class="inp" data-k="equip">' + opts(EQUIPS, ex.equip) + '</select></label>') +
+          '<label>Grupo muscular<select class="inp" data-k="grupo">' + opts(GRUPOS, grupoDe(ex)) + '</select></label>' +
           '</div><div class="ed-marcas">' +
           '<label><input type="checkbox" data-k="principal"' + (ex.principal ? ' checked' : '') + '> Principal</label>' +
           (ex.equip === 'halter' && ex.tipo === 'carga' ? '<label><input type="checkbox" data-k="umHalter"' + (ex.umHalter || UM_HALTER.has(ex.id) ? ' checked' : '') + '> Feito com um halter só</label>' : '') +
@@ -1114,23 +1132,24 @@
 
   /* ---------- painel web: estatísticas ---------- */
   let PERIODO = 12;
-  function barras(itens, unidade) {
+  function barras(itens, unidade, destacarUltima) {
     // série única: barras com topo arredondado, base no zero, dica ao passar o mouse e rótulos só nas pontas
     const W = 620, H = 170, PB = 22, PT = 14, n = itens.length;
     const mx = Math.max(1, ...itens.map((x) => x.v));
     const gap = 2, bw = Math.max(3, (W - gap * (n - 1)) / n), r = Math.min(4, bw / 2);
     const y = (v) => H - PB - (v / mx) * (H - PB - PT);
-    const barra = (x, v) => {
+    const barra = (x, v, cor) => {
       const top = y(v), base = H - PB;
       if (v <= 0) return '';
       const rr = Math.min(r, base - top);
-      return '<path d="M' + x + ',' + base + 'V' + (top + rr) + 'Q' + x + ',' + top + ' ' + (x + rr) + ',' + top + 'H' + (x + bw - rr) + 'Q' + (x + bw) + ',' + top + ' ' + (x + bw) + ',' + (top + rr) + 'V' + base + 'Z" fill="var(--sinal)"/>';
+      return '<path d="M' + x + ',' + base + 'V' + (top + rr) + 'Q' + x + ',' + top + ' ' + (x + rr) + ',' + top + 'H' + (x + bw - rr) + 'Q' + (x + bw) + ',' + top + ' ' + (x + bw) + ',' + (top + rr) + 'V' + base + 'Z" fill="' + cor + '"/>';
     };
     let g = '<line x1="0" x2="' + W + '" y1="' + (H - PB) + '" y2="' + (H - PB) + '" stroke="var(--linha)"/>' +
       '<line x1="0" x2="' + W + '" y1="' + y(mx) + '" y2="' + y(mx) + '" stroke="var(--linha)" stroke-dasharray="3 4"/>';
     itens.forEach((it, i) => {
       const x = i * (bw + gap);
-      g += '<g class="alvo"><rect x="' + x + '" y="0" width="' + (bw + gap) + '" height="' + (H - PB) + '" fill="transparent"/>' + barra(x, it.v) +
+      g += '<g class="alvo"><rect x="' + x + '" y="0" width="' + (bw + gap) + '" height="' + (H - PB) + '" fill="transparent"/>' +
+        barra(x, it.v, !destacarUltima || i === n - 1 ? 'var(--sinal)' : 'var(--barra-apagada)') +
         '<title>' + esc(it.dica + ': ' + fmt(Math.round(it.v)) + ' ' + unidade) + '</title></g>';
     });
     // rótulos em HTML (não encolhem com o gráfico): topo = máximo; base = primeira, do meio e última semana
@@ -1151,59 +1170,205 @@
       '</svg><div class="pontas"><span>' + br(pts[0].d) + ' · ' + fmt(pts[0].v) + ' ' + unidade + '</span><span>' + br(pts[pts.length - 1].d) + ' · ' + fmt(pts[pts.length - 1].v) + ' ' + unidade + '</span></div>';
   }
 
+  /* ---------- painel web: controle geral (03/12/2026) ----------
+     Semana = segunda a domingo. Comparações da semana são "até o mesmo dia da semana passada", para não punir
+     a semana em andamento. Recorde = maior carga de sempre num exercício (ou mais reps com a carga recorde). */
+  let EVO_EX = null;
+  const DIAS_CURTOS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  const kgsFeitos = (r) => r ? r.series.filter((x) => x.feito && num(x.kg) > 0).map((x) => ({ kg: num(x.kg), reps: num(x.reps) || 0 })) : [];
+  function catalogoEx(todas) {
+    const m = new Map();
+    todas.forEach((s) => exDe(s).forEach((ex) => m.set(ex.id, ex)));
+    E.plano.dias.forEach((d) => d.exercicios.forEach((ex) => m.set(ex.id, ex)));   // nome atual do plano prevalece
+    return m;
+  }
+  function recordes(todas, cat, iniI, fimI) {
+    const out = [];
+    cat.forEach((ex, id) => {
+      if (ex.tipo !== 'carga') return;
+      let antes = 0, repsAntes = 0, agora = 0, repsAgora = 0, quando = null;
+      todas.forEach((s) => {
+        if (s.data > fimI) return;
+        kgsFeitos(s.ex[id]).forEach((x) => {
+          if (s.data < iniI) { if (x.kg > antes) { antes = x.kg; repsAntes = x.reps; } else if (x.kg === antes) repsAntes = Math.max(repsAntes, x.reps); }
+          else if (x.kg > agora || (x.kg === agora && x.reps > repsAgora)) { agora = x.kg; repsAgora = x.reps; quando = s.data; }
+        });
+      });
+      if (!antes || !agora) return;
+      if (agora > antes) out.push({ ex, kg: agora, reps: repsAgora, txt: '+' + fmt(agora - antes) + ' kg', quando, peso: (agora - antes) / antes });
+      else if (agora === antes && repsAgora > repsAntes) out.push({ ex, kg: agora, reps: repsAgora, txt: '+' + (repsAgora - repsAntes) + ' reps', quando, peso: 0 });
+    });
+    return out.sort((a, b) => b.peso - a.peso);
+  }
+  function parados(todas, hoje) {
+    const lim21 = iso(addDias(hoje, -21)), lim28 = iso(addDias(hoje, -28));
+    const out = [];
+    E.plano.dias.forEach((d) => d.exercicios.forEach((ex) => {
+      if (ex.tipo !== 'carga' || ex.equip === 'corpo') return;
+      const l = todas.filter((s) => kgsFeitos(s.ex[ex.id]).length);
+      if (l.length < 3 || l[l.length - 1].data < lim28) return;          // pouco histórico ou não treina mais
+      let mx = 0, desde = null;
+      l.forEach((s) => { const k = Math.max(...kgsFeitos(s.ex[ex.id]).map((x) => x.kg)); if (k > mx) { mx = k; desde = s.data; } });
+      if (desde < lim21) out.push({ ex, kg: mx, sem: Math.floor((hoje - deIso(desde)) / 6048e5) });
+    }));
+    return out.sort((a, b) => b.sem - a.sem);
+  }
+  const deltaTxt = (a, b, sufixo) => {
+    if (!b) return a ? '<div class="dl">sem base na semana passada</div>' : '<div class="dl neutro">nada ainda nesta semana</div>';
+    const p = Math.round(100 * (a - b) / b);
+    return '<div class="dl' + (p < 0 ? ' neg' : '') + '">' + (p >= 0 ? '+' : '') + p + '% ' + sufixo + '</div>';
+  };
+
   function telaEstatisticas() {
     document.body.classList.add('largo');
-    const fimSem = inicioSemana(new Date());
-    const iniSem = addDias(fimSem, -7 * (PERIODO - 1)), iniIso = iso(iniSem);
-    const ss = E.sessoes.filter((s) => temAtividade(s) && s.data >= iniIso);
+    const hoje = new Date(), hojeI = iso(hoje);
+    const semIni = inicioSemana(hoje), semIniI = iso(semIni);
+    const iniSem = addDias(semIni, -7 * (PERIODO - 1)), iniIso = iso(iniSem);
+    const todas = E.sessoes.filter(temAtividade).sort(ordemSessao);
+    const ss = todas.filter((s) => s.data >= iniIso);
     const res = (s) => { prepararSessao(s); return s.resumo; };
+    const somar = (l, k) => l.reduce((t, s) => t + (res(s)[k] || 0), 0);
+    const diasCom = (l) => new Set(l.map((s) => s.data)).size;
+    const meta = E.meta.treinosSemana || E.plano.dias.length;
+    const cat = catalogoEx(todas);
+
+    // ---- semana atual x mesmo ponto da semana passada
+    const estaSem = todas.filter((s) => s.data >= semIniI && s.data <= hojeI);
+    const pasIni = iso(addDias(semIni, -7)), pasAte = iso(addDias(hoje, -7)), pasFim = iso(addDias(semIni, -1));
+    const pasSem = todas.filter((s) => s.data >= pasIni && s.data <= pasAte);
+    const ateDia = 'vs semana passada até ' + DIAS_CURTOS[hoje.getDay()];
+    const nSem = diasCom(estaSem), kcalSem = somar(estaSem, 'kcal'), kgSem = somar(estaSem, 'kgMovidos');
+    let seq = 0;
+    for (let i = 1; i < 105; i++) {
+      const a = iso(addDias(semIni, -7 * i)), b = iso(addDias(semIni, -7 * i + 6));
+      if (diasCom(todas.filter((s) => s.data >= a && s.data <= b)) >= meta) seq++; else break;
+    }
+    if (nSem >= meta) seq++;
+    const kpis = '<div class="kpi">' +
+      '<div class="kp"><div class="l">Treinos na semana</div><div class="v">' + nSem + '<small>/' + meta + '</small></div>' +
+      '<div class="trilho"><i style="width:' + Math.min(100, Math.round(100 * nSem / meta)) + '%"></i></div>' +
+      '<button class="link mini" id="pn-meta">mudar meta</button></div>' +
+      '<div class="kp"><div class="l">Kcal na semana</div><div class="v">' + fmt(kcalSem) + '</div>' + deltaTxt(kcalSem, somar(pasSem, 'kcal'), ateDia) + '</div>' +
+      '<div class="kp"><div class="l">Carga movida</div><div class="v">' + fmt(Math.round(kgSem / 100) / 10) + ' t</div>' + deltaTxt(kgSem, somar(pasSem, 'kgMovidos'), ateDia) + '</div>' +
+      '<div class="kp"><div class="l">Sequência</div><div class="v">' + seq + ' sem</div><div class="dl neutro">batendo a meta de ' + meta + ' treinos</div></div></div>';
+
+    // ---- recordes
+    let rec = recordes(todas, cat, semIniI, hojeI), recTit = 'Recordes da semana';
+    if (!rec.length) { const rp = recordes(todas, cat, pasIni, pasFim); if (rp.length) { rec = rp; recTit = 'Recordes da semana passada'; } }
+    const maiorKcal = estaSem.reduce((m, s) => (res(s).kcal > (m ? res(m).kcal : 0) ? s : m), null);
+    const par = parados(todas, hoje);
+    const linhaR = (a, b, cls) => '<div class="rl' + (cls ? ' ' + cls : '') + '"><span>' + a + '</span><span>' + b + '</span></div>';
+    const cartaoRec = '<div class="cartao"><h3>' + recTit + '</h3>' +
+      (rec.length ? rec.slice(0, 6).map((r) => linhaR(esc(r.ex.nome), '<b>' + fmt(r.kg) + ' kg</b> × ' + r.reps + ' <span class="up">' + r.txt + '</span>')).join('')
+        : '<div class="rl apagado"><span>Nenhum recorde ainda. A semana não acabou, senhor.</span></div>') +
+      (maiorKcal && res(maiorKcal).kcal ? linhaR('Maior treino em kcal', '<b>' + fmt(res(maiorKcal).kcal) + '</b> · ' + NOME_DIA[deIso(maiorKcal.data).getDay()].toLowerCase()) : '') +
+      (par.length ? linhaR('Parados há 3+ semanas sem subir carga', par.slice(0, 4).map((p) => esc(p.ex.nome) + ' (' + p.sem + ' sem)').join(', '), 'apagado bloco') : '') +
+      '</div>';
+
+    // ---- evolução de carga por exercício
+    const comCarga = [];
+    cat.forEach((ex, id) => {
+      if (ex.tipo !== 'carga') return;
+      const pts = ss.filter((s) => kgsFeitos(s.ex[id]).length).map((s) => ({ d: s.data, v: Math.max(...kgsFeitos(s.ex[id]).map((x) => x.kg)), s }));
+      if (pts.length) comCarga.push({ ex, id, pts });
+    });
+    comCarga.sort((a, b) => (b.ex.principal ? 1 : 0) - (a.ex.principal ? 1 : 0) || b.pts.length - a.pts.length);
+    const evo = comCarga.find((c) => c.id === EVO_EX) || comCarga[0];
+    let cartaoEvo = '<div class="cartao"><h3>Evolução de carga</h3><div class="vazio">Sem cargas registradas neste período.</div></div>';
+    if (evo) {
+      EVO_EX = evo.id;
+      const a = evo.pts[0].v, b = evo.pts[evo.pts.length - 1].v, mx = Math.max(...evo.pts.map((p) => p.v));
+      const quandoMx = evo.pts.find((p) => p.v === mx).d;
+      const ult = evo.pts[evo.pts.length - 1].s, sg = sugestao(evo.ex, ult.ex[evo.id] && ult.ex[evo.id].series);
+      const diaDe = {}; E.plano.dias.forEach((d) => d.exercicios.forEach((ex) => { diaDe[ex.id] = SIG[d.dia]; }));
+      const repet = {}; comCarga.forEach((c) => { repet[c.ex.nome] = (repet[c.ex.nome] || 0) + 1; });
+      const rotEx = (c) => c.ex.nome + (repet[c.ex.nome] > 1 && diaDe[c.id] ? ' · ' + diaDe[c.id] : '');
+      const lista = comCarga.slice().sort((x, y2) => rotEx(x).localeCompare(rotEx(y2), 'pt'))
+        .map((c) => '<option value="' + esc(c.id) + '"' + (c.id === evo.id ? ' selected' : '') + '>' + esc(rotEx(c)) + '</option>').join('');
+      cartaoEvo = '<div class="cartao"><div class="cab"><h3>Evolução de carga</h3><select class="inp" id="pn-ex">' + lista + '</select></div>' +
+        linha(evo.pts.map((p) => ({ d: p.d, v: p.v })), 'kg') +
+        '<div class="nota">' + (a ? (b >= a ? '+' : '') + Math.round(100 * (b - a) / a) + '% no período · ' : '') +
+        'recorde ' + fmt(mx) + ' kg em ' + br(quandoMx) + (sg ? '<br>Próximo treino: ' + esc(sg.texto) : '') + '</div></div>';
+    }
+
+    // ---- calorias por semana
     const semanas = [];
     for (let i = 0; i < PERIODO; i++) {
       const a = addDias(iniSem, 7 * i), ai = iso(a), bi = iso(addDias(a, 6));
       const doS = ss.filter((s) => s.data >= ai && s.data <= bi);
-      semanas.push({ rot: br(ai), dica: 'Semana de ' + br(ai), kcal: doS.reduce((t, s) => t + (res(s).kcal || 0), 0),
-        kg: doS.reduce((t, s) => t + (res(s).kgMovidos || 0), 0), n: doS.length });
+      semanas.push({ rot: i === PERIODO - 1 ? 'esta semana' : br(ai), dica: 'Semana de ' + br(ai), v: somar(doS, 'kcal') });
     }
-    const tot = (k) => semanas.reduce((t, s) => t + s[k], 0);
-    const mins = ss.map((s) => res(s).minutos).filter((m) => m);
-    const periodos = [4, 12, 26, 52].map((p) => '<button data-per="' + p + '" class="' + (p === PERIODO ? 'sel' : '') + '">' + p + ' semanas</button>').join('');
+    const cartaoKcal = '<div class="cartao"><h3>Calorias por semana</h3>' + barras(semanas, 'kcal', true) + '</div>';
 
-    // evolução por exercício: maior carga na primeira e na última vez dentro do período
-    const prog = [];
-    E.plano.dias.forEach((d) => d.exercicios.forEach((ex) => {
-      if (ex.tipo !== 'carga' || ex.equip === 'corpo') return;
-      const l = ss.filter((s) => s.ex[ex.id] && maxKg(s.ex[ex.id]) > 0).sort(ordemSessao);
-      if (!l.length) return;
-      const a = maxKg(l[0].ex[ex.id]), b = maxKg(l[l.length - 1].ex[ex.id]);
-      prog.push({ d, ex, a, b, n: l.length, pct: a ? Math.round(100 * (b - a) / a) : 0 });
-    }));
-    prog.sort((x, y2) => y2.pct - x.pct);
-    const ck = E.checkins.filter((c) => c.data >= iniIso);
-    const porDia = E.plano.dias.slice().sort((a, b) => ((a.dia + 6) % 7) - ((b.dia + 6) % 7))
-      .map((d) => '<tr><td>' + SIG[d.dia] + ' · ' + esc(d.nome) + '</td><td>' + ss.filter((s) => s.dia === d.id).length + ' de ' + PERIODO + '</td></tr>').join('');
+    // ---- frequência (cada coluna é uma semana, de segunda a domingo)
+    const porData = {};
+    ss.forEach((s) => { (porData[s.data] = porData[s.data] || []).push(nomeDe(s)); });
+    const rec3 = iso(addDias(semIni, -21));
+    let cel = '';
+    for (let i = 0; i < PERIODO * 7; i++) {
+      const dt = addDias(iniSem, i), di = iso(dt), l = porData[di];
+      const cls = di > hojeI ? 'fut' : l ? (di >= rec3 ? 'on rec' : 'on') : '';
+      cel += '<i class="' + cls + '" title="' + DIAS_CURTOS[dt.getDay()] + ' ' + br(di) + (l ? ' · ' + esc(l.join(', ')) : di > hojeI ? '' : ' · descanso') + '"></i>';
+    }
+    const nDias = Object.keys(porData).length;
+    const semanasPassadas = PERIODO - 1 + (hoje.getDay() === 0 ? 7 : hoje.getDay()) / 7;
+    const contaDia = [0, 0, 0, 0, 0, 0, 0];
+    Object.keys(porData).forEach((d) => contaDia[deIso(d).getDay()]++);
+    const forte = contaDia.indexOf(Math.max(...contaDia));
+    const cartaoFreq = '<div class="cartao"><h3>Frequência</h3><div class="mapa" style="grid-template-columns:repeat(' + PERIODO + ',minmax(0,18px))">' + cel + '</div>' +
+      '<div class="pontas" style="margin-top:8px"><span>' + nDias + ' dias de treino · ' + Math.round(100 * nDias / (meta * semanasPassadas)) + '% da meta</span>' +
+      (nDias ? '<span>' + NOME_DIA[forte] + ' é o dia mais forte</span>' : '') + '</div></div>';
 
-    app.innerHTML = '<h1>Estatísticas</h1><div class="alfred">Os números da campanha, senhor.</div>' +
-      '<div class="chips" style="margin-bottom:14px">' + periodos + '</div>' +
-      '<div class="grade g4">' + st(ss.length, 'treinos') + st(fmt(tot('kcal')), 'kcal na musculação') +
-      st(fmt(Math.round(tot('kg') / 1000 * 10) / 10) + ' t', 'carga movida') + st(mins.length ? Math.round(mins.reduce((a, b) => a + b, 0) / mins.length) + ' min' : '–', 'duração média') + '</div>' +
-      '<div class="est-grade">' +
-      '<div class="cartao"><h3>Calorias por semana</h3>' + barras(semanas.map((s) => ({ rot: s.rot, dica: s.dica, v: s.kcal })), 'kcal') + '</div>' +
-      '<div class="cartao"><h3>Carga movida por semana</h3>' + barras(semanas.map((s) => ({ rot: s.rot, dica: s.dica, v: s.kg })), 'kg') + '</div>' +
-      '<div class="cartao"><h3>Treinos por semana</h3>' + barras(semanas.map((s) => ({ rot: s.rot, dica: s.dica, v: s.n })), 'treinos') + '</div>' +
-      '<div class="cartao"><h3>Frequência por dia</h3><table class="tabela">' + porDia + '</table></div>' +
-      '<div class="cartao"><h3>Peso</h3>' + linha(ck.filter((c) => c.peso != null).map((c) => ({ d: c.data, v: c.peso })), 'kg') + '</div>' +
-      '<div class="cartao"><h3>Cintura</h3>' + linha(ck.filter((c) => c.cintura != null).map((c) => ({ d: c.data, v: c.cintura })), 'cm') + '</div>' +
-      '</div>' +
+    // ---- corpo
+    const ckAll = E.checkins.slice().sort((a, b) => (a.data < b.data ? -1 : 1));
+    const medida = (k, un, rot) => {
+      const l = ckAll.filter((c) => c[k] != null), noP = l.filter((c) => c.data >= iniIso);
+      if (!l.length) return '<div class="cartao"><div class="l">' + rot + '</div><div class="vazio" style="padding:14px 0">Sem registros.</div></div>';
+      const ult = l[l.length - 1][k], d = noP.length > 1 ? Math.round((ult - noP[0][k]) * 10) / 10 : null;
+      return '<div class="cartao"><div class="l">' + rot + '</div><div class="v">' + fmt(ult) + ' ' + un + '</div>' +
+        (d !== null ? '<div class="dl' + (d > 0 ? ' neg' : '') + '">' + (d > 0 ? '+' : d < 0 ? '−' : '') + fmt(Math.abs(d)) + ' ' + un + ' no período</div>' : '<div class="dl neutro">um registro no período</div>') +
+        (noP.length > 1 ? linha(noP.map((c) => ({ d: c.data, v: c[k] })), un) : '') + '</div>';
+    };
+    // ---- volume por grupo (séries feitas nesta semana; a média é das semanas cheias do período)
+    const series = (l) => { const g = {}; l.forEach((s) => exDe(s).forEach((ex) => { const r = s.ex[ex.id]; if (!r || ex.tipo === "check") return; const n = r.series.filter((x) => x.feito).length; if (n) g[grupoDe(ex)] = (g[grupoDe(ex)] || 0) + n; })); return g; };
+    const gSem = series(estaSem), cheias = Math.max(1, PERIODO - 1), gMed = series(ss.filter((s) => s.data < semIniI));
+    const gruposVis = GRUPOS.map(([k, r]) => ({ k, r, v: gSem[k] || 0, m: (gMed[k] || 0) / cheias })).filter((g) => g.v || g.m >= 0.5);
+    const gmx = Math.max(1, ...gruposVis.map((g) => Math.max(g.v, g.m)));
+    const cartaoGrupo = '<div class="cartao"><div class="l">Séries por grupo · esta semana</div>' +
+      (gruposVis.length ? gruposVis.map((g) => '<div class="gr" title="' + g.r + ': ' + g.v + ' séries nesta semana, média ' + fmt(Math.round(g.m * 10) / 10) + '"><span>' + g.r + '</span>' +
+        '<div class="trilho"><i style="width:' + Math.round(100 * g.v / gmx) + '%"></i><b style="left:' + Math.round(100 * g.m / gmx) + '%"></b></div><em>' + g.v + '</em></div>').join('') +
+        '<div class="nota">Traço = sua média semanal no período.</div>' : '<div class="vazio" style="padding:14px 0">Sem séries registradas.</div>') + '</div>';
+
+    // ---- tabela de evolução (todas as cargas, mantida do painel anterior)
+    const prog = comCarga.filter((c) => c.ex.equip !== 'corpo').map((c) => {
+      const a = c.pts[0].v, b = c.pts[c.pts.length - 1].v;
+      return { ex: c.ex, id: c.id, a, b, n: c.pts.length, pct: a ? Math.round(100 * (b - a) / a) : 0 };
+    }).sort((x, y2) => y2.pct - x.pct);
+
+    const periodos = [[4, '4 sem'], [12, '12 sem'], [26, '6 meses'], [52, '1 ano']].map(([p, r]) => '<button data-per="' + p + '" class="' + (p === PERIODO ? 'sel' : '') + '">' + r + '</button>').join('');
+    app.innerHTML = '<div class="pn-topo"><h1>Painel</h1><div class="chips">' + periodos + '</div></div>' +
+      '<div class="alfred">Os números da campanha, senhor. A semana conta de segunda a domingo.</div>' + kpis +
+      '<div class="pn p2">' + cartaoEvo + cartaoRec + '</div>' +
+      '<div class="pn p11">' + cartaoKcal + cartaoFreq + '</div>' +
+      '<div class="pn p3">' + medida('peso', 'kg', 'Peso') + medida('cintura', 'cm', 'Cintura') + cartaoGrupo + '</div>' +
       '<h2>Evolução de carga no período</h2>' +
       (prog.length ? '<table class="tabela"><tr><th>Exercício</th><th>Início</th><th>Agora</th><th>Variação</th><th>Treinos</th></tr>' +
-        prog.map((p) => '<tr><td><button class="link" data-ir="evolucao/' + p.ex.id + '">' + esc(p.ex.nome) + '</button></td><td>' + fmt(p.a) + ' kg</td><td>' + fmt(p.b) + ' kg</td><td>' + (p.pct > 0 ? '▲ +' : p.pct < 0 ? '▼ ' : '■ ') + p.pct + '%</td><td>' + p.n + '</td></tr>').join('') + '</table>'
+        prog.map((p) => '<tr><td><button class="link" data-evo="' + esc(p.id) + '">' + esc(p.ex.nome) + '</button></td><td>' + fmt(p.a) + ' kg</td><td>' + fmt(p.b) + ' kg</td><td>' + (p.pct > 0 ? '▲ +' : p.pct < 0 ? '▼ ' : '■ ') + p.pct + '%</td><td>' + p.n + '</td></tr>').join('') + '</table>'
         : '<div class="vazio">Sem cargas registradas neste período.</div>') +
-      '<div class="alfred" style="margin-top:14px">Calorias: estimativa do nutricionista (carga × reps ÷ 40), sem exercícios com o peso do corpo.</div>';
+      '<div class="alfred" style="margin-top:14px">Calorias: estimativa do nutricionista (carga × reps ÷ 40), sem exercícios com o peso do corpo. ' +
+      'Grupo muscular: ajuste em Planos, em cada exercício.</div>';
     app.onclick = (ev) => {
       const p = ev.target.closest('[data-per]'); if (p) { PERIODO = +p.dataset.per; telaEstatisticas(); return; }
-      const i = ev.target.closest('[data-ir]'); if (i) ir(i.dataset.ir);
+      const e = ev.target.closest('[data-evo]'); if (e) { EVO_EX = e.dataset.evo; telaEstatisticas(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      if (ev.target.id === 'pn-meta') {
+        modal('Meta de treinos por semana', '<div class="alfred">Quantos dias de treino por semana contam como semana cumprida?</div>' +
+          '<input class="inp" id="pn-meta-n" inputmode="numeric" value="' + meta + '">', [
+          { rot: 'Salvar', acao: () => { const n = Math.round(num($('#pn-meta-n').value)); if (!(n >= 1 && n <= 7)) { aviso('Use um número de 1 a 7.'); return false; } E.meta.treinosSemana = n; salvar(); telaEstatisticas(); } },
+          { rot: 'Cancelar', cls: 'sec' }]);
+      }
     };
-    app.oninput = null; app.onchange = null;
+    app.onchange = (ev) => { if (ev.target.id === 'pn-ex') { EVO_EX = ev.target.value; telaEstatisticas(); } };
+    app.oninput = null;
   }
 
   /* ---------- backup ---------- */
