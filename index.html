@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07090d">
+<title>Treino do Bruce</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topo">
+  <button class="voltar" id="voltar" aria-label="Voltar" hidden>&#8249;</button>
+  <div class="marca"><span class="marca-b">BRUCE</span><span class="marca-sub">TREINO</span></div>
+  <div class="topo-dir" id="topo-dir"></div>
+</header>
+<main id="app"></main>
+<div id="timer" class="timer" hidden>
+  <div class="timer-info">
+    <div class="timer-rotulo" id="timer-rotulo">Descanso</div>
+    <div class="timer-tempo" id="timer-tempo">0:00</div>
+  </div>
+  <div class="timer-botoes">
+    <button id="timer-menos" aria-label="Menos 15 segundos">−15</button>
+    <button id="timer-mais" aria-label="Mais 15 segundos">+15</button>
+    <button id="timer-pular" class="pular">Pular</button>
+  </div>
+  <div class="timer-barra"><div id="timer-progresso"></div></div>
+</div>
+<div id="modal" class="modal" hidden></div>
+<div id="aviso" class="aviso" hidden></div>
+<script src="data.js"></script>
+<script src="vendor/firebase.js"></script>
+<script src="config.js"></script>
+<script src="nuvem.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
