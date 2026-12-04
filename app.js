@@ -397,11 +397,17 @@
   window.addEventListener('popstate', rota);
   function rota() {
     const partes = location.hash.replace(/^#\/?/, '').split('/');
-    const v = partes[0] || 'inicio', a = partes[1], b = partes[2];
+    const WEB = !window.AndroidPonte;   // no site, a página inicial é o painel; o treino fica em #/inicio
+    const v = partes[0] || (WEB ? 'painel' : 'inicio'), a = partes[1], b = partes[2];
     rotaAtual = { v, a, b };
     if (!UID) return telaLogin();
-    $('#voltar').hidden = v === 'inicio';
+    $('#voltar').hidden = WEB || v === 'inicio';
     $('#topo-dir').textContent = '';
+    if (WEB) {
+      const sel = v === 'painel' || v === 'estatisticas' ? 'painel' : v === 'plano' ? 'plano' : 'inicio';
+      $('#topo-dir').innerHTML = '<nav class="nav-web">' + [['painel', 'Painel'], ['plano', 'Planos'], ['inicio', 'Treino']]
+        .map(([k, t]) => '<a href="#/' + k + '"' + (k === sel ? ' class="sel"' : '') + '>' + t + '</a>').join('') + '</nav>';
+    }
     if (v !== 'treino') manterTela(false);
     app.onclick = (ev) => { const i = ev.target.closest('[data-ir]'); if (i) ir(i.dataset.ir); };
     app.oninput = null; app.onchange = null;
@@ -415,7 +421,13 @@
     if (v === 'relatorio') return telaRelatorio(a);
     if (v === 'backup') return telaBackup();
     if (v === 'plano') return telaPlano(a);
-    if (v === 'estatisticas') return telaEstatisticas();
+    if (v === 'estatisticas' || v === 'painel') {
+      try { return telaEstatisticas(); } catch (e) {
+        console.error(e);
+        app.innerHTML = '<h1>Painel</h1><div class="alfred">O painel falhou ao montar, senhor. Mande este texto ao Alfred: <b>' + esc(String(e && e.stack || e).slice(0, 400)) + '</b></div>';
+        return;
+      }
+    }
     return telaInicio();
   }
   window.addEventListener('hashchange', rota);
@@ -469,7 +481,7 @@
       '<button class="btn" data-ir="treino/' + dHoje.id + '">' + botaoMissao + '</button></div>' +
       checkin +
       '<div class="grade" style="margin-bottom:12px"><button class="btn sec" data-ir="historico">Evolução</button><button class="btn sec" style="margin-top:0" data-ir="relatorio">Relatório</button></div>' +
-      (window.AndroidPonte ? '' : '<div class="grade" style="margin-bottom:12px"><button class="btn sec" data-ir="plano">Planos</button><button class="btn sec" style="margin-top:0" data-ir="estatisticas">Painel</button></div>') +
+      (window.AndroidPonte ? '' : '<div class="grade" style="margin-bottom:12px"><button class="btn sec" data-ir="plano">Planos</button><button class="btn sec" style="margin-top:0" data-ir="painel">Painel</button></div>') +
       '<h2>Todos os dias</h2><div class="lista-dias">' + outros + '</div>' +
       '<button class="btn sec" data-ir="backup" style="margin-top:14px">Backup e dados</button>' +
       '<div class="assin">O RESULTADO FALA.</div>';

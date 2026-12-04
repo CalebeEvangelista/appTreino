@@ -199,3 +199,7 @@ body.largo main{max-width:1040px}
 .rl.bloco{flex-direction:column;gap:4px}
 .rl.bloco span:last-child{text-align:left;color:var(--texto)}
 .mapa{justify-content:start}
+.nav-web{display:flex;gap:4px}
+.nav-web a{font-family:var(--cond);letter-spacing:.14em;text-transform:uppercase;font-size:13px;color:var(--apagado);text-decoration:none;padding:8px 12px;border-radius:8px}
+.nav-web a.sel{color:var(--sinal);background:var(--navy)}
+.nav-web a:hover{color:var(--texto)}
