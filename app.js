@@ -1,4 +1,4 @@
-/* Treino do Bruce · app offline (vanilla JS, dados no localStorage do aparelho) */
+/* Ritmo · treino (vanilla JS; dados no aparelho e na nuvem). Visual unificado de 06/12/2026, responsivo. */
 (function () {
   'use strict';
 
@@ -7,18 +7,8 @@
   const SIG = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
   const NOME_DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 
-  const FALAS_DESCANSO = [
-    'Próxima série, senhor.',
-    'O descanso acabou, Mestre Bruce.',
-    'De volta ao ferro, senhor.',
-    'A cidade não espera. Próxima série.'
-  ];
-  const FALAS_FIM = [
-    'Missão cumprida, senhor. Vou providenciar o jantar.',
-    'Registrado. O resultado fala.',
-    'Mais um dia que ninguém viu e todo mundo vai notar.',
-    'Excelente trabalho, Mestre Bruce. Descanse: amanhã tem mais.'
-  ];
+  const FALAS_DESCANSO = ['Descanso encerrado. Próxima série.', 'Hora da próxima série.', 'Bora: próxima série.'];
+  const FALAS_FIM = ['Treino registrado. O resultado fala.', 'Mais um dia na conta.', 'Feito. Descanse: amanhã tem mais.'];
 
   /* ---------- utilidades ---------- */
   const $ = (s, el = document) => el.querySelector(s);
@@ -63,7 +53,7 @@
       const p = (window.PLANO_PADRAO.versao > (s.plano.versao || 0)) ? clone(window.PLANO_PADRAO) : s.plano;
       n.planos[PLANO_BASE] = p; n.planoAtivo = PLANO_BASE;
     }
-    Object.keys(n.planos).forEach((id) => { if (!n.planos[id].nome) n.planos[id].nome = 'Treino do Bruce'; });
+    Object.keys(n.planos).forEach((id) => { if (!n.planos[id].nome) n.planos[id].nome = 'Meu treino'; });
     E = n; definirPlano();
     E.sessoes.forEach((x) => { if (x.fim) prepararSessao(x); }); // fixa a foto do plano antes de qualquer edição
     return E;
@@ -158,7 +148,6 @@
     }
   }
   const exDe = (s) => (s.foto && s.foto.exercicios) || ((diaPorId(s.dia) || {}).exercicios) || [];
-  const nomeDe = (s) => (s.foto && s.foto.nome) || ((diaPorId(s.dia) || {}).nome) || '–';
   function reg(sess, ex) {
     if (!sess.ex[ex.id]) sess.ex[ex.id] = { series: [] };
     const l = sess.ex[ex.id].series;
@@ -276,6 +265,7 @@
     };
   }
   function fecharModal() { const m = $('#modal'); m.hidden = true; m.innerHTML = ''; }
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('#modal').hidden) fecharModal(); });
 
   /* ---------- áudio, vibração e tela ligada ---------- */
   let audio = null;
@@ -335,6 +325,8 @@
   }
   function pararTimer() { T = null; salvarT(); tick(); }
   function tick() {
+    const dc = document.getElementById('decorrido');
+    if (dc && SESS && rotaAtual.v === 'treino') dc.textContent = textoDecorrido();
     const el = $('#timer');
     if (!T) { el.hidden = true; el.classList.remove('fim'); return; }
     const resta = T.fim - Date.now();
@@ -343,7 +335,7 @@
       if (!T.avisado) { T.avisado = true; T.falou = sorteia(FALAS_DESCANSO); salvarT(); bip(); }
       el.classList.add('fim');
       $('#timer-tempo').textContent = '0:00';
-      $('#timer-rotulo').textContent = T.falou || 'Próxima série, senhor.';
+      $('#timer-rotulo').textContent = T.falou || 'Próxima série.';
       $('#timer-progresso').style.width = '100%';
       if (-resta > 45000) pararTimer();
       return;
@@ -395,25 +387,31 @@
     rota();
   }
   window.addEventListener('popstate', rota);
+  function marcarNav(v) {
+    const sel = { inicio: 'inicio', treino: 'treino', resumo: 'treino', painel: 'painel', estatisticas: 'painel', evolucao: 'painel',
+      historico: 'historico', sessao: 'historico', relatorio: 'historico', plano: 'plano', backup: 'backup' }[v] || 'inicio';
+    document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('sel', a.dataset.nav === sel));
+  }
   function rota() {
     const partes = location.hash.replace(/^#\/?/, '').split('/');
-    const WEB = !window.AndroidPonte;   // no site, a página inicial é o painel; o treino fica em #/inicio
-    const v = partes[0] || (WEB ? 'painel' : 'inicio'), a = partes[1], b = partes[2];
+    const v = partes[0] || 'inicio', a = partes[1], b = partes[2];
     rotaAtual = { v, a, b };
+    const cl = document.body.classList;
+    cl.remove('em-treino', 'sem-nav', 'estreito', 'tela-login');
+    if (!$('#modal').hidden) fecharModal();
     if (!UID) return telaLogin();
-    $('#voltar').hidden = WEB || v === 'inicio';
+    marcarNav(v);
+    $('#voltar').hidden = ['inicio', 'painel', 'estatisticas', 'historico', 'plano', 'backup', 'treino'].includes(v) || !partes[0];
     $('#topo-dir').textContent = '';
-    if (WEB) {
-      const sel = v === 'painel' || v === 'estatisticas' ? 'painel' : v === 'plano' ? 'plano' : 'inicio';
-      $('#topo-dir').innerHTML = '<nav class="nav-web">' + [['painel', 'Painel'], ['plano', 'Planos'], ['inicio', 'Treino']]
-        .map(([k, t]) => '<a href="#/' + k + '"' + (k === sel ? ' class="sel"' : '') + '>' + t + '</a>').join('') + '</nav>';
-    }
     if (v !== 'treino') manterTela(false);
     app.onclick = (ev) => { const i = ev.target.closest('[data-ir]'); if (i) ir(i.dataset.ir); };
     app.oninput = null; app.onchange = null;
     window.scrollTo(0, 0);
-    document.body.classList.remove('largo');
-    if (v === 'treino') return telaTreino(a, b);
+    if (['resumo', 'sessao', 'relatorio', 'backup', 'evolucao'].includes(v)) cl.add('estreito');
+    if (v === 'treino') {
+      const dia = a || diaDaSemana(new Date().getDay()).id;
+      return telaTreino(dia, b);
+    }
     if (v === 'resumo') return telaResumo(a);
     if (v === 'historico') return telaHistorico();
     if (v === 'sessao') return telaSessao(a);
@@ -424,7 +422,7 @@
     if (v === 'estatisticas' || v === 'painel') {
       try { return telaEstatisticas(); } catch (e) {
         console.error(e);
-        app.innerHTML = '<h1>Painel</h1><div class="alfred">O painel falhou ao montar, senhor. Mande este texto ao Alfred: <b>' + esc(String(e && e.stack || e).slice(0, 400)) + '</b></div>';
+        app.innerHTML = '<h1>Evolução</h1><div class="alfred">O painel falhou ao montar. Detalhe técnico: <b>' + esc(String(e && e.stack || e).slice(0, 400)) + '</b></div>';
         return;
       }
     }
@@ -433,73 +431,108 @@
   window.addEventListener('hashchange', rota);
   $('#voltar').onclick = () => { if (history.length > 1) history.back(); else ir(''); };
 
-  /* ---------- tela: início (Batcaverna) ---------- */
+  /* ---------- tela: início ---------- */
+  const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const fmtMil = (n) => Math.round(n || 0).toLocaleString('pt-BR');
+  const nomeUsuario = () => String(E.meta.nome || '').trim();
   function saudacao() {
     const h = new Date().getHours();
-    if (h < 5) return 'Ainda acordado, Mestre Bruce?';
-    if (h < 12) return 'Bom dia, Mestre Bruce.';
-    if (h < 18) return 'Boa tarde, Mestre Bruce.';
-    return 'Boa noite, Mestre Bruce.';
+    const s = h < 5 ? 'Boa noite' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+    return s + (nomeUsuario() ? ', ' + nomeUsuario() : '');
   }
   function sessaoHoje(diaId) { return E.sessoes.find((s) => s.dia === diaId && s.data === hojeIso()); }
+  const tit = (d) => (d && (d.foco || d.nome)) || '–';
+  function minutosEstimados(d) {
+    if (!d || d.patrulha) return null;
+    let s = 0;
+    d.exercicios.forEach((ex) => { s += (ex.series || 0) * (45 + (ex.descanso || 0)); });
+    return Math.round(s / 60 + (d.cardio ? (d.cardio.inicio.min || 0) + (d.cardio.fim.min || 0) : 0));
+  }
+  function semanasSeguidas(todas, semIni, meta) {
+    const diasCom = (l) => new Set(l.map((s) => s.data)).size;
+    let seq = 0;
+    for (let i = 1; i < 105; i++) {
+      const a = iso(addDias(semIni, -7 * i)), b = iso(addDias(semIni, -7 * i + 6));
+      if (diasCom(todas.filter((s) => s.data >= a && s.data <= b)) >= meta) seq++; else break;
+    }
+    if (diasCom(todas.filter((s) => s.data >= iso(semIni))) >= meta) seq++;
+    return seq;
+  }
+  function abrirCheckin(depois) {
+    const ult = E.checkins[E.checkins.length - 1];
+    modal('Check-in de peso e cintura',
+      '<div class="alfred">Uma vez por semana, em jejum, sempre do mesmo jeito.</div>' +
+      '<div class="grade"><div><label class="rot">Peso</label><div class="campo"><input id="ck-peso" inputmode="decimal" placeholder="' + (ult && ult.peso != null ? fmt(ult.peso) : '0') + '"><span>kg</span></div></div>' +
+      '<div><label class="rot">Cintura</label><div class="campo"><input id="ck-cintura" inputmode="decimal" placeholder="' + (ult && ult.cintura != null ? fmt(ult.cintura) : '0') + '"><span>cm</span></div></div></div>',
+      [{ rot: 'Registrar', acao: () => {
+        const peso = num($('#ck-peso').value), cintura = num($('#ck-cintura').value);
+        if (peso === null && cintura === null) { aviso('Informe ao menos o peso.'); return false; }
+        E.checkins = E.checkins.filter((c) => c.data !== hojeIso());
+        E.checkins.push({ data: hojeIso(), peso, cintura }); E.checkins.sort((a, b) => (a.data < b.data ? -1 : 1));
+        salvar(); aviso('Check-in registrado.'); if (depois) depois();
+      } }, { rot: 'Cancelar', cls: 'sec' }]);
+  }
 
   function telaInicio() {
-    const hoje = new Date();
+    const hoje = new Date(), hojeI = iso(hoje);
     const dHoje = diaDaSemana(hoje.getDay());
     const sHoje = sessaoHoje(dHoje.id);
-    const seg = inicioSemana(hoje);
+    const seg = inicioSemana(hoje), segI = iso(seg);
+    const todas = E.sessoes.filter(temAtividade).sort(ordemSessao);
     let semana = '';
     for (let i = 0; i < 7; i++) {
       const d = addDias(seg, i), di = iso(d);
-      const feito = E.sessoes.some((s) => s.data === di && temAtividade(s));
-      semana += '<button class="' + (di === iso(hoje) ? 'hoje ' : '') + (feito ? 'feito' : '') + '" data-ir="treino/' + diaDaSemana(d.getDay()).id + '">' +
-        '<div class="sig">' + SIG[d.getDay()] + '</div><div class="marc">' + (feito ? '✓' : '·') + '</div></button>';
+      const feito = todas.some((s) => s.data === di);
+      semana += '<button class="' + (di === hojeI ? 'hoje ' : '') + (feito ? 'feito' : '') + '" data-ir="treino/' + diaDaSemana(d.getDay()).id + '" aria-label="' + NOME_DIA[d.getDay()] + (feito ? ', treino feito' : '') + '">' + SIG[d.getDay()] + '<i></i></button>';
     }
-    let botaoMissao = 'Iniciar missão';
-    if (sHoje && sHoje.fim) botaoMissao = 'Missão cumprida · ver';
-    else if (sHoje && temAtividade(sHoje)) botaoMissao = 'Continuar missão';
-    const resumoDia = dHoje.patrulha ? 'Ar livre · caminhada, corrida ou trilha'
-      : dHoje.exercicios.length + ' exercícios · cardio ' + (dHoje.cardio.inicio.min + dHoje.cardio.fim.min) + ' min';
+    let rotBtn = 'Começar treino';
+    if (sHoje && sHoje.fim) rotBtn = 'Treino feito · ver';
+    else if (sHoje && temAtividade(sHoje)) rotBtn = 'Continuar treino';
+    const nSeries = dHoje.exercicios.reduce((t, ex) => t + (ex.series || 0), 0);
+    const min = minutosEstimados(dHoje);
+    const chips = dHoje.patrulha ? '<span>caminhada</span><span>corrida</span><span>trilha</span>'
+      : '<span>' + dHoje.exercicios.length + ' exercícios</span><span>' + nSeries + ' séries</span>' + (min ? '<span>~' + min + ' min</span>' : '');
+    const sub = dHoje.patrulha ? 'Ar livre, no seu ritmo.'
+      : dHoje.cardio ? 'Cardio de ' + dHoje.cardio.inicio.min + ' min no começo e ' + dHoje.cardio.fim.min + ' min no fim' : '';
 
-    const semanaIso = iso(seg);
-    const temCheckin = E.checkins.some((c) => c.data >= semanaIso);
-    const ultimoCk = E.checkins[E.checkins.length - 1];
-    const checkin = temCheckin ? '' :
-      '<div class="cartao"><h3>Check-in da semana</h3><div class="alfred">Para acompanhar a barriga, senhor: peso e cintura, uma vez por semana, em jejum.</div>' +
-      '<div class="grade"><div class="campo"><input id="ck-peso" inputmode="decimal" placeholder="' + (ultimoCk && ultimoCk.peso ? fmt(ultimoCk.peso) : 'peso') + '"><span>kg</span></div>' +
-      '<div class="campo"><input id="ck-cintura" inputmode="decimal" placeholder="' + (ultimoCk && ultimoCk.cintura ? fmt(ultimoCk.cintura) : 'cintura') + '"><span>cm</span></div></div>' +
-      '<button class="btn sec" id="ck-salvar" style="margin-top:10px">Registrar</button></div>';
+    const meta = E.meta.treinosSemana || E.plano.dias.length;
+    const estaSem = todas.filter((s) => s.data >= segI && s.data <= hojeI);
+    const nSem = new Set(estaSem.map((s) => s.data)).size;
+    const kcalSem = estaSem.reduce((t, s) => { prepararSessao(s); return t + (s.resumo.kcal || 0); }, 0);
+    const seq = semanasSeguidas(todas, seg, meta);
 
-    const outros = E.plano.dias.slice().sort((a, b) => ((a.dia + 6) % 7) - ((b.dia + 6) % 7)).map((d) =>
-      '<button data-ir="treino/' + d.id + '"><div><div class="n">' + SIG[d.dia] + ' · ' + esc(d.nome) + '</div><div class="f">' + esc(d.foco) + '</div></div><div>›</div></button>').join('');
+    let nota = '';
+    const temCheckin = E.checkins.some((c) => c.data >= segI);
+    const rec = recordes(todas, catalogoEx(todas), iso(addDias(seg, -7)), hojeI)[0];
+    if (!temCheckin) nota = '<div class="alfred" style="margin-top:18px">Falta o check-in de peso e cintura desta semana. <button class="link mini" id="in-ck" style="color:var(--amber)">Registrar agora</button></div>';
+    else if (rec) nota = '<div class="alfred" style="margin-top:18px">Recorde de ' + NOME_DIA[deIso(rec.quando).getDay()].toLowerCase() + ': <b>' + esc(rec.ex.nome) + ' · ' + fmt(rec.kg) + ' kg × ' + rec.reps + '</b>.</div>';
+
+    const dias = E.plano.dias.slice().sort((a, b) => ((a.dia + 6) % 7) - ((b.dia + 6) % 7)).map((d) =>
+      '<button data-ir="treino/' + d.id + '" class="' + (d.id === dHoje.id ? 'hoje' : '') + '"><span>' + SIG[d.dia] + '</span><b>' + esc(tit(d)) + '</b><em>' +
+      (d.patrulha ? 'ar livre' : d.exercicios.length + ' ex.') + '</em></button>').join('');
+    const ini = (nomeUsuario() || ((window.Nuvem.usuario() || {}).email) || 'R').slice(0, 1).toUpperCase();
 
     app.innerHTML =
-      '<div class="alfred">' + saudacao() + ' <b>' + esc(frasesDoDia(dHoje)) + '</b></div>' +
+      '<div class="in-topo"><div><div class="eb">' + NOME_DIA[hoje.getDay()] + ' · ' + pad(hoje.getDate()) + ' ' + MESES[hoje.getMonth()] + '</div>' +
+      '<div class="in-ola">' + esc(saudacao()) + '</div></div><a class="avatar" href="#/backup" aria-label="Conta e dados">' + esc(ini) + '</a></div>' +
       '<div class="semana">' + semana + '</div>' +
-      '<div class="cartao missao"><div class="dia">' + NOME_DIA[hoje.getDay()].toUpperCase() + ' · MISSÃO DE HOJE</div>' +
-      '<h1>' + esc(dHoje.nome) + '</h1><div class="foco">' + esc(dHoje.foco) + ' · ' + resumoDia + '</div>' +
-      '<button class="btn" data-ir="treino/' + dHoje.id + '">' + botaoMissao + '</button></div>' +
-      checkin +
-      '<div class="grade" style="margin-bottom:12px"><button class="btn sec" data-ir="historico">Evolução</button><button class="btn sec" style="margin-top:0" data-ir="relatorio">Relatório</button></div>' +
-      (window.AndroidPonte ? '' : '<div class="grade" style="margin-bottom:12px"><button class="btn sec" data-ir="plano">Planos</button><button class="btn sec" style="margin-top:0" data-ir="painel">Painel</button></div>') +
-      '<h2>Todos os dias</h2><div class="lista-dias">' + outros + '</div>' +
-      '<button class="btn sec" data-ir="backup" style="margin-top:14px">Backup e dados</button>' +
+      '<div class="in-grade"><div>' +
+      '<div class="hud hero"><div class="eb">Treino de hoje</div>' +
+      '<div class="hero-tit">' + esc(tit(dHoje)) + '</div>' + (sub ? '<div class="hero-sub">' + esc(sub) + '</div>' : '') +
+      '<div class="chips">' + chips + '</div>' +
+      '<button class="btn" data-ir="treino/' + dHoje.id + '">' + rotBtn + ' <span aria-hidden="true">▸</span></button></div></div>' +
+      '<div><div class="stats">' +
+      '<div><b>' + seq + '</b><span>semanas<br>seguidas</span></div>' +
+      '<div><b>' + nSem + '<small>/' + meta + '</small></b><span>treinos na<br>semana</span></div>' +
+      '<div><b>' + fmtMil(kcalSem) + '</b><span>kcal na<br>semana</span></div></div>' +
+      nota +
+      '<h2>Semana</h2><div class="in-dias">' + dias + '</div>' +
+      '<div class="in-atalhos"><button class="btn sec" data-ir="relatorio">Relatório</button><button class="btn sec" data-ir="plano">Planos</button></div>' +
+      '</div></div>' +
       '<div class="assin">O RESULTADO FALA.</div>';
-
-    const ck = $('#ck-salvar');
-    if (ck) ck.onclick = () => {
-      const peso = num($('#ck-peso').value), cintura = num($('#ck-cintura').value);
-      if (peso === null && cintura === null) { aviso('Informe ao menos o peso, senhor.'); return; }
-      E.checkins.push({ data: hojeIso(), peso, cintura }); salvar(); aviso('Check-in registrado.'); telaInicio();
-    };
+    const ck = $('#in-ck');
+    if (ck) ck.onclick = () => abrirCheckin(telaInicio);
     perguntaSegunda();
-  }
-  function frasesDoDia(d) {
-    const f = {
-      seg: 'Hoje é dia de vestir a armadura.', ter: 'Dia de puxar o mundo para perto.', qua: 'A base sustenta o resto.',
-      qui: 'O preparo que ninguém vê.', sex: 'De volta à Batcaverna.', sab: 'Pernas para a fuga.', dom: 'Patrulha na cidade, senhor. Ar livre.'
-    };
-    return f[d.id] || '';
   }
 
   /* ---------- pergunta de segunda (relatório da semana anterior) ---------- */
@@ -511,8 +544,8 @@
     const teve = E.sessoes.some((s) => s.data >= semPassada && s.data < semAtual && temAtividade(s));
     if (!teve) return;
     modal('Relatório da semana',
-      '<div class="alfred">Senhor, a semana de ' + br(semPassada) + ' a ' + br(iso(addDias(deIso(semPassada), 6))) +
-      ' está fechada. Deseja exportar o relatório para o Alfred ajustar as cargas?</div>',
+      '<div class="alfred">A semana de ' + br(semPassada) + ' a ' + br(iso(addDias(deIso(semPassada), 6))) +
+      ' fechou. Quer exportar o relatório para ajustar as cargas?</div>',
       [
         { rot: 'Exportar relatório', acao: () => { E.meta.perguntado = semAtual; salvar(); ir('relatorio/' + semPassada); } },
         { rot: 'Mais tarde', cls: 'sec', acao: () => { E.meta.adiado = hojeIso(); salvar(); } },
@@ -520,7 +553,49 @@
       ]);
   }
 
-  /* ---------- tela: treino ---------- */
+  /* ---------- tela: treino (uma coisa por vez) ----------
+     O treino vira uma sequência de passos: cardio do começo, cada exercício, cardio do fim, canela (dias de
+     corrida) e o fechamento. A tela mostra um passo e uma série por vez; a lista completa fica ao lado no PC
+     e no menu ⋯ no celular. Os dados gravados seguem no mesmo formato de antes. */
+  let PASSO = null; // { sess, dia, k: passo atual, i: série em foco }
+  function passosDe(d) {
+    const p = [];
+    if (d.cardio) p.push({ tipo: 'cardio', qual: 'inicio' });
+    d.exercicios.forEach((ex) => p.push({ tipo: 'ex', ex }));
+    if (d.cardio) p.push({ tipo: 'cardio', qual: 'fim' });
+    if (d.corrida) p.push({ tipo: 'canela' });
+    p.push({ tipo: 'fim' });
+    return p;
+  }
+  function seriesFeitas(ex) { const r = SESS.ex[ex.id]; return r ? r.series.slice(0, ex.series).filter((x) => x.feito).length : 0; }
+  function passoFeito(p) {
+    if (p.tipo === 'cardio') return !!SESS.cardio[p.qual].feito;
+    if (p.tipo === 'ex') return seriesFeitas(p.ex) >= p.ex.series;
+    if (p.tipo === 'canela') return SESS.canela != null;
+    return !!SESS.fim;
+  }
+  function passoNome(d, p) {
+    if (p.tipo === 'cardio') return 'Cardio · ' + (p.qual === 'inicio' ? 'começo' : 'fim');
+    if (p.tipo === 'ex') return p.ex.nome;
+    if (p.tipo === 'canela') return 'Canela';
+    return 'Fechar o treino';
+  }
+  function passoInfo(d, p) {
+    if (p.tipo === 'cardio') return (d.cardio[p.qual].min || '') + ' min';
+    if (p.tipo === 'ex') return p.ex.tipo === 'check' ? (passoFeito(p) ? 'feito' : '') : seriesFeitas(p.ex) + '/' + p.ex.series;
+    if (p.tipo === 'canela') return SESS.canela != null ? SESS.canela + '/10' : '';
+    return '';
+  }
+  const primeiroAberto = (passos) => { const k = passos.findIndex((p) => p.tipo !== 'fim' && !passoFeito(p)); return k >= 0 ? k : passos.length - 1; };
+  function textoDecorrido() {
+    if (!SESS) return '';
+    if (SESS.fim) return 'Treino de ' + br(SESS.data);
+    if (!SESS.inicio) return 'Pronto para começar';
+    const t = Math.max(0, Math.floor((Date.now() - SESS.inicio) / 1000));
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+    return 'Em treino · ' + (h ? h + ':' + pad(m) : m) + ':' + pad(s);
+  }
+
   function telaTreino(diaId, sessId) {
     const d = diaPorId(diaId);
     if (!d) return ir('');
@@ -528,39 +603,214 @@
     else SESS = sessaoHoje(diaId) || null;
     if (!SESS) SESS = novaSessao(diaId, hojeIso());
     if (!d.patrulha) manterTela(true);
-    $('#topo-dir').textContent = br(SESS.data);
     if (d.patrulha) return telaPatrulha(d);
-
-    const ant = anteriorDia(SESS);
-    const reposicao = deIso(SESS.data).getDay() !== d.dia;
-    let h = '<div class="dia" style="font-family:var(--cond);letter-spacing:.3em;font-size:12px;color:var(--sinal)">' + SIG[d.dia] + ' · MISSÃO' + (reposicao ? ' (REPOSIÇÃO)' : '') + '</div>' +
-      '<h1>' + esc(d.nome) + '</h1><div class="alfred">' + esc(d.foco) + (ant ? ' · última vez em ' + br(ant.data) : ' · primeira vez, senhor. Hoje definimos as cargas.') + '</div>';
-    h += cardioHtml(d, 'inicio');
-    d.exercicios.forEach((ex) => { h += exHtml(ex); });
-    h += cardioHtml(d, 'fim');
-    if (d.corrida) h += canelaHtml();
-    h += '<label class="rot">Observações do treino (dor, energia, troca de exercício)</label><textarea class="inp" id="notas">' + esc(SESS.notas) + '</textarea>';
-    h += '<button class="btn" id="encerrar" style="margin-top:16px">' + (SESS.fim ? 'Salvar alterações' : 'Encerrar missão') + '</button>';
-    app.innerHTML = h;
-    ligarTreino(d);
+    document.body.classList.add('em-treino');
+    const passos = passosDe(d);
+    if (!PASSO || PASSO.sess !== SESS.id || PASSO.dia !== d.id) PASSO = { sess: SESS.id, dia: d.id, k: SESS.fim ? passos.length - 1 : primeiroAberto(passos), i: null };
+    PASSO.k = Math.min(PASSO.k, passos.length - 1);
+    desenharTreino(d, passos);
   }
 
-  function cardioHtml(d, qual) {
-    if (!d.cardio) return '';
-    const c = d.cardio[qual], r = SESS.cardio[qual];
+  function listaPassosHtml(d, passos) {
+    return '<div class="lista-passos">' + passos.map((p, k) =>
+      '<button data-passo="' + k + '" class="' + (k === PASSO.k ? 'atual ' : '') + (passoFeito(p) ? 'ok' : '') + '"><i></i><span>' + esc(passoNome(d, p)) + '</span><em>' + esc(passoInfo(d, p)) + '</em></button>').join('') + '</div>';
+  }
+
+  function desenharTreino(d, passos) {
+    const p = passos[PASSO.k];
+    const reposicao = deIso(SESS.data).getDay() !== d.dia;
+    const seg = passos.map((q, k) => '<button data-passo="' + k + '" class="' + (k === PASSO.k ? 'atual' : passoFeito(q) ? 'ok' : '') + '" aria-label="' + esc(passoNome(d, q)) + '"><i></i></button>').join('');
+    let foco;
+    if (p.tipo === 'ex') foco = focoExercicio(d, passos, p);
+    else if (p.tipo === 'cardio') foco = focoCardio(d, passos, p);
+    else if (p.tipo === 'canela') foco = focoCanela(d, passos);
+    else foco = focoFim(d);
+    app.innerHTML =
+      '<div class="tr"><aside class="tr-lista"><div class="eb">' + esc(tit(d)) + (reposicao ? ' · reposição' : '') + '</div>' + listaPassosHtml(d, passos) + '</aside>' +
+      '<div class="tr-principal">' +
+      '<div class="tr-cab"><button class="qd" data-ir="inicio" aria-label="Voltar ao início"><svg class="ic"><use href="#i-voltar"/></svg></button>' +
+      '<div class="meio" id="decorrido">' + esc(textoDecorrido()) + '</div>' +
+      '<button class="qd" id="tr-menu" aria-label="Mais opções"><svg class="ic"><use href="#i-mais"/></svg></button></div>' +
+      '<div class="tr-seg">' + seg + '</div>' +
+      '<div class="tr-foco">' + foco + '</div></div></div>';
+    ligarTreino(d, passos);
+  }
+
+  function proximoTexto(d, passos) {
+    const q = passos[PASSO.k + 1];
+    if (!q) return '';
+    const info = q.tipo === 'ex' ? prescricao(q.ex).split(' · ')[0] : q.tipo === 'cardio' ? d.cardio[q.qual].como : '';
+    return '<div class="tr-prox"><span class="muted">Próximo ▸</span><span>' + esc(passoNome(d, q)) + (info ? ' · ' + esc(info) : '') + '</span></div>';
+  }
+  const campoNum = (id, rot, valor, prop, modo) => '<div class="tr-num"><div class="l">' + rot + '</div>' +
+    '<input id="' + id + '" inputmode="' + modo + '" autocomplete="off" aria-label="' + rot + '" value="' + (valor != null ? esc(fmt(valor)) : '') + '" placeholder="' + (prop != null ? esc(fmt(prop)) : '—') + '"' + (prop == null && valor == null ? ' class="vago"' : '') + '>' +
+    '<div class="tr-step"><button data-step="' + id + '" data-d="-1" aria-label="Diminuir ' + rot + '">−</button><button data-step="' + id + '" data-d="1" aria-label="Aumentar ' + rot + '">+</button></div></div>';
+
+  function focoExercicio(d, passos, p) {
+    const ex = p.ex, r = reg(SESS, ex), antS = anteriorEx(ex.id, SESS);
+    if (PASSO.i == null || PASSO.i >= ex.series) { const a = r.series.slice(0, ex.series).findIndex((x) => !x.feito); PASSO.i = a >= 0 ? a : ex.series - 1; }
+    const i = PASSO.i, s = r.series[i];
+    const nEx = d.exercicios.indexOf(ex) + 1;
+    let h = '<div class="eb">Exercício ' + pad(nEx) + '/' + pad(d.exercicios.length) + (ex.principal ? ' · principal' : '') + '</div>' +
+      '<div class="tr-nome">' + esc(ex.nome) + '</div>';
+    if (ex.tipo === 'check') {
+      return h + '<div class="tr-dica">' + esc(prescricao(ex)) + '</div>' + proximoTexto(d, passos) +
+        '<div class="tr-acao"><button class="btn" id="tr-ok">' + (s.feito ? 'Feito ✓ · desmarcar' : 'Marcar como feito <span aria-hidden="true">✓</span>') + '</button></div>';
+    }
+    h += '<div class="tr-series">' + r.series.slice(0, ex.series).map((x, j) =>
+      '<button data-serie="' + j + '" class="' + (j === i ? 'atual ' : '') + (x.feito ? 'ok' : '') + '">' + (x.feito ? esc(textoSeries(ex, [x])) + ' ✓' : 'Série ' + (j + 1)) + '</button>').join('') + '</div>';
+    // proposta: o que já foi anotado; senão a série anterior de hoje, a última vez ou a sugestão de subir
+    const ph = placeholders(ex, i, antS);
+    const sg = antS ? sugestao(ex, antS.ex[ex.id].series) : null;
+    const kgHoje = r.series.slice(0, i).some((x) => num(x.kg) !== null);
+    let kgP = ph.kg;
+    if (!kgHoje && sg && sg.acao === 'subir' && sg.kg) kgP = sg.kg;
+    const faixa = ex.min === ex.max ? String(ex.max) : ex.min + '–' + ex.max;
+    if (ex.tipo === 'tempo') {
+      h += '<div class="tr-nums um">' + campoNum('v-reps', 'segundos', num(s.reps), ph.reps != null ? ph.reps : ex.min, 'numeric') + '</div>';
+    } else {
+      h += '<div class="tr-nums">' + campoNum('v-kg', ex.equip === 'halter' ? 'kg (1 halter)' : 'kg', num(s.kg), kgP, 'decimal') +
+        campoNum('v-reps', ex.tipo === 'distancia' ? 'metros' : 'reps', num(s.reps), ph.reps, 'numeric') + '</div>';
+    }
+    let dica = 'Alvo ' + ex.series + ' × ' + faixa + (ex.tipo === 'tempo' ? ' s' : ex.tipo === 'distancia' ? ' m' : '');
+    if (antS) dica += ' · última vez ' + esc(textoSeries(ex, antS.ex[ex.id].series));
+    if (sg) dica += '<br><b class="' + (sg.acao === 'subir' ? 'sobe' : '') + '">' + (sg.acao === 'subir' ? '▲ ' : '') + esc(sg.texto) + '</b>';
+    else if (!antS) dica += '<br>Primeira vez: hoje você define a carga.';
+    return h + '<div class="tr-dica">' + dica + '</div>' + proximoTexto(d, passos) +
+      '<div class="tr-acao"><button class="btn" id="tr-ok">' + (s.feito ? 'Atualizar série' : 'Feito <span aria-hidden="true">✓</span>') + '</button>' +
+      (s.feito ? '<button class="desfazer" id="tr-desfazer">desmarcar esta série</button>' : '') + '</div>';
+  }
+
+  function focoCardio(d, passos, p) {
+    const c = d.cardio[p.qual], r = SESS.cardio[p.qual];
     const corrida = /corrida/i.test(c.como);
-    return '<div class="cardio ' + (r.feito ? 'feita' : '') + '" data-cardio="' + qual + '">' +
-      '<div class="txt"><div class="t1">CARDIO · ' + (qual === 'inicio' ? 'COMEÇO' : 'FIM') + '</div><div class="t2">' + esc(c.como) + '</div></div>' +
-      '<input data-cmin inputmode="numeric" placeholder="' + c.min + '" value="' + (r.min != null ? esc(r.min) : '') + '" aria-label="minutos">' +
-      (corrida ? '<input data-cvel inputmode="decimal" placeholder="km/h" value="' + (r.vel != null ? esc(fmt(r.vel)) : '') + '" aria-label="velocidade">' : '') +
-      '<button class="check" data-cronometro title="Cronometrar">⏱</button>' +
-      '<button class="check" data-ccheck>✓</button></div>';
+    return '<div class="eb">Cardio · ' + (p.qual === 'inicio' ? 'começo' : 'fim') + (r.feito ? ' · feito ✓' : '') + '</div>' +
+      '<div class="tr-nome">' + esc(c.como) + '</div>' +
+      '<div class="tr-nums' + (corrida ? '' : ' um') + '">' + campoNum('v-min', 'minutos', r.min, c.min, 'numeric') +
+      (corrida ? campoNum('v-vel', 'km/h', r.vel, null, 'decimal') : '') + '</div>' +
+      '<div class="tr-cardio-v"><button class="btn sec peq" id="tr-cron">⏱ Cronometrar</button></div>' +
+      proximoTexto(d, passos) +
+      '<div class="tr-acao"><button class="btn" id="tr-ok">' + (r.feito ? 'Atualizar' : 'Feito <span aria-hidden="true">✓</span>') + '</button>' +
+      (r.feito ? '<button class="desfazer" id="tr-desfazer">desmarcar</button>' : '') + '</div>';
+  }
+
+  function focoCanela(d, passos) {
+    let b = '';
+    for (let i = 0; i <= 10; i++) b += '<button data-canela="' + i + '" class="' + (SESS.canela === i ? 'sel' : '') + '">' + i + '</button>';
+    return '<div class="eb">Dia de corrida</div><div class="tr-nome">Canela</div>' +
+      '<div class="alfred" style="margin-top:14px">Dor na canela durante ou depois da corrida (0 = nada, 10 = muita).</div>' +
+      '<div class="escala">' + b + '</div>' + proximoTexto(d, passos) +
+      '<div class="tr-acao"><button class="btn" id="tr-seguir">Continuar <span aria-hidden="true">▸</span></button></div>';
+  }
+
+  function focoFim(d) {
+    const c = contagem(SESS), cal = calorias(SESS);
+    const dur = SESS.inicio ? Math.round(((SESS.fim || Date.now()) - SESS.inicio) / 60000) : null;
+    return '<div class="eb">' + (SESS.fim ? 'Treino encerrado' : 'Último passo') + '</div><div class="tr-nome">Fechar o treino</div>' +
+      '<div class="tr-fim"><div class="grade">' + st(c.feitas + '/' + c.tot, 'séries') + st(dur != null ? dur + ' min' : '–', 'tempo') +
+      st(cal ? fmtMil(cal.kcal) : '–', 'kcal estimadas') + st(fmtMil(volume(SESS)), 'kg movidos') + '</div></div>' +
+      '<label class="rot">Observações (dor, energia, troca de exercício)</label><textarea class="inp" id="notas">' + esc(SESS.notas) + '</textarea>' +
+      '<div class="tr-acao"><button class="btn" id="encerrar">' + (SESS.fim ? 'Salvar alterações' : 'Encerrar treino') + '</button></div>';
+  }
+
+  function ligarTreino(d, passos) {
+    const p = passos[PASSO.k];
+    const redesenha = () => desenharTreino(d, passos);
+    const avancar = () => {
+      let k = passos.findIndex((q, j) => j > PASSO.k && q.tipo !== 'fim' && !passoFeito(q));
+      if (k < 0) k = passos.findIndex((q) => q.tipo !== 'fim' && !passoFeito(q));
+      PASSO.k = k >= 0 ? k : passos.length - 1; PASSO.i = null;
+      redesenha(); window.scrollTo({ top: 0 });
+    };
+    const valor = (id) => { const el = $('#' + id); if (!el) return null; const v = num(el.value); return v !== null ? v : num(el.placeholder); };
+    app.oninput = (ev) => {
+      const t = ev.target;
+      if (t.id === 'notas') { SESS.notas = t.value; if (E.sessoes.includes(SESS)) salvar(); }
+      if (t.closest('.tr-num')) t.classList.remove('vago');
+    };
+    app.onchange = null;
+    app.onclick = (ev) => {
+      const t = ev.target;
+      const irEl = t.closest('[data-ir]'); if (irEl) { ir(irEl.dataset.ir); return; }
+      const ps = t.closest('[data-passo]');
+      if (ps) { PASSO.k = +ps.dataset.passo; PASSO.i = null; redesenha(); return; }
+      const sr = t.closest('[data-serie]');
+      if (sr) { PASSO.i = +sr.dataset.serie; redesenha(); return; }
+      const stp = t.closest('[data-step]');
+      if (stp) {
+        const el = $('#' + stp.dataset.step), dir = +stp.dataset.d;
+        let v = num(el.value); if (v === null) v = num(el.placeholder); if (v === null) v = 0;
+        let passo = 1;
+        if (el.id === 'v-kg') passo = degrau(p.ex && p.ex.equip, dir > 0 ? v : Math.max(0, v - 0.01));
+        if (el.id === 'v-reps' && p.ex && (p.ex.tipo === 'tempo' || p.ex.tipo === 'distancia')) passo = 5;
+        if (el.id === 'v-vel') passo = 0.5;
+        el.value = fmt(Math.max(0, Math.round((v + dir * passo) * 100) / 100));
+        el.classList.remove('vago');
+        if (navigator.vibrate) navigator.vibrate(8);
+        return;
+      }
+      const cn = t.closest('[data-canela]');
+      if (cn) { SESS.canela = +cn.dataset.canela; persistir(SESS); redesenha(); return; }
+      if (t.closest('#tr-menu')) { menuTreino(d, passos, p); return; }
+      if (t.closest('#tr-seguir')) { avancar(); return; }
+      if (t.closest('#tr-cron')) {
+        const c = d.cardio[p.qual];
+        iniciarTimer((valor('v-min') || c.min) * 60, 'Cardio · ' + c.como); persistir(SESS); return;
+      }
+      if (t.closest('#tr-desfazer')) {
+        if (p.tipo === 'ex') reg(SESS, p.ex).series[PASSO.i].feito = false;
+        if (p.tipo === 'cardio') SESS.cardio[p.qual].feito = false;
+        persistir(SESS); redesenha(); return;
+      }
+      if (t.closest('#encerrar')) { encerrar(d); return; }
+      if (!t.closest('#tr-ok')) return;
+      if (p.tipo === 'cardio') {
+        const r = SESS.cardio[p.qual], c = d.cardio[p.qual], ja = r.feito;
+        r.min = valor('v-min'); if (r.min === null) r.min = c.min;
+        if ($('#v-vel')) r.vel = num($('#v-vel').value);
+        r.feito = true; persistir(SESS);
+        if (ja) { aviso('Atualizado.'); redesenha(); } else avancar();
+        return;
+      }
+      const ex = p.ex, r = reg(SESS, ex), i = PASSO.i, s = r.series[i], ja = s.feito;
+      if (ex.tipo === 'check') { s.feito = !s.feito; s.hora = Date.now(); persistir(SESS); if (s.feito) avancar(); else redesenha(); return; }
+      const reps = valor('v-reps');
+      if (reps === null) {
+        const el = $('.tr-nums'); el.classList.add('treme'); setTimeout(() => el.classList.remove('treme'), 400);
+        aviso(ex.tipo === 'tempo' ? 'Informe os segundos.' : 'Informe as repetições.'); $('#v-reps').focus(); return;
+      }
+      if (ex.tipo !== 'tempo') s.kg = valor('v-kg');
+      s.reps = reps; s.feito = true; s.hora = Date.now();
+      persistir(SESS);
+      if (ja) { aviso('Série atualizada.'); redesenha(); return; }
+      const prox = r.series.slice(0, ex.series).findIndex((x) => !x.feito);
+      if (ex.descanso) iniciarTimer(ex.descanso, ex.nome + ' · série ' + (i + 1) + '/' + ex.series + (prox < 0 ? ' · próximo exercício' : ''));
+      if (prox >= 0) { PASSO.i = prox; redesenha(); } else avancar();
+      if (d.exercicios.every((x) => seriesFeitas(x) >= x.series)) aviso('Todas as séries feitas.' + (d.cardio && !SESS.cardio.fim.feito ? ' Falta o cardio do fim.' : ''));
+    };
+  }
+
+  function menuTreino(d, passos, p) {
+    modal('Treino de hoje', '<div class="menu-l">' +
+      (p.tipo === 'ex' && p.ex.tipo !== 'check' ? '<button data-m="evo">Evolução deste exercício</button>' : '') +
+      '<button data-m="notas">Observações e encerrar</button>' +
+      '<button data-m="inicio">Voltar ao início</button></div>' +
+      '<h2 style="margin-top:20px">Roteiro</h2>' + listaPassosHtml(d, passos), [{ rot: 'Fechar', cls: 'sec' }]);
+    $('#modal .caixa').addEventListener('click', (ev) => {
+      const ps = ev.target.closest('[data-passo]'), m = ev.target.closest('[data-m]');
+      if (!ps && !m) return;
+      fecharModal();
+      if (ps) { PASSO.k = +ps.dataset.passo; PASSO.i = null; desenharTreino(d, passos); return; }
+      if (m.dataset.m === 'evo') ir('evolucao/' + p.ex.id);
+      if (m.dataset.m === 'notas') { PASSO.k = passos.length - 1; desenharTreino(d, passos); }
+      if (m.dataset.m === 'inicio') ir('inicio');
+    });
   }
 
   function canelaHtml() {
     let b = '';
     for (let i = 0; i <= 10; i++) b += '<button data-canela="' + i + '" class="' + (SESS.canela === i ? 'sel' : '') + '">' + i + '</button>';
-    return '<div class="cartao"><h3>Canela</h3><div class="alfred">Dor na canela durante ou depois da corrida (0 = nada, 10 = muita).</div><div class="escala">' + b + '</div></div>';
+    return '<h2>Canela</h2><div class="alfred">Dor na canela durante ou depois da corrida (0 = nada, 10 = muita).</div><div class="escala">' + b + '</div>';
   }
 
   function placeholders(ex, i, ant) {
@@ -575,134 +825,6 @@
     return { kg, reps };
   }
 
-  function exHtml(ex) {
-    const r = reg(SESS, ex);
-    const antS = anteriorEx(ex.id, SESS);
-    const completo = r.series.every((s) => s.feito);
-    let h = '<div class="ex ' + (completo ? 'completo' : '') + '" data-ex="' + ex.id + '">' +
-      '<div class="ex-top"><div><div class="ex-nome">' + esc(ex.nome) + '</div><div class="ex-presc">' + prescricao(ex) + '</div></div>' +
-      (ex.tipo !== 'check' ? '<button class="ex-hist" data-ir="evolucao/' + ex.id + '">Evolução</button>' : '') + '</div>';
-    if (antS) {
-      h += '<div class="ex-ant">Última (' + br(antS.data) + '): ' + esc(textoSeries(ex, antS.ex[ex.id].series)) + '</div>';
-      const sg = sugestao(ex, antS.ex[ex.id].series);
-      if (sg) h += '<div class="ex-dica">' + (sg.acao === 'subir' ? '▲ ' : '■ ') + esc(sg.texto) + '</div>';
-    }
-    r.series.forEach((s, i) => {
-      const ph = placeholders(ex, i, antS);
-      if (ex.tipo === 'check') {
-        h += '<div class="serie uma ' + (s.feito ? 'feita' : '') + '" data-i="' + i + '"><div class="num">✓</div><div class="f" style="color:var(--apagado);font-size:14px">Feito</div><button class="check" data-check>✓</button></div>';
-        return;
-      }
-      if (ex.tipo === 'tempo') {
-        h += '<div class="serie uma ' + (s.feito ? 'feita' : '') + '" data-i="' + i + '"><div class="num">' + (i + 1) + '</div>' +
-          '<div class="campo"><input data-campo="reps" inputmode="numeric" placeholder="' + (ph.reps != null ? fmt(ph.reps) : ex.min) + '" value="' + (s.reps != null ? esc(fmt(num(s.reps))) : '') + '"><span>seg</span></div>' +
-          '<button class="check" data-check>✓</button></div>';
-        return;
-      }
-      const u2 = ex.tipo === 'distancia' ? 'm' : 'reps';
-      h += '<div class="serie ' + (s.feito ? 'feita' : '') + '" data-i="' + i + '"><div class="num">' + (i + 1) + '</div>' +
-        '<div class="campo"><input data-campo="kg" inputmode="decimal" placeholder="' + (ph.kg != null ? fmt(ph.kg) : 'carga') + '" value="' + (s.kg != null ? esc(fmt(num(s.kg))) : '') + '"><span>kg</span></div>' +
-        '<div class="campo"><input data-campo="reps" inputmode="numeric" placeholder="' + (ph.reps != null ? fmt(ph.reps) : (ex.min === ex.max ? ex.max : ex.min + '–' + ex.max)) + '" value="' + (s.reps != null ? esc(fmt(num(s.reps))) : '') + '"><span>' + u2 + '</span></div>' +
-        '<button class="check" data-check>✓</button></div>';
-    });
-    return h + '</div>';
-  }
-
-  function redesenharEx(d, exId) {
-    const ex = d.exercicios.find((x) => x.id === exId);
-    const el = app.querySelector('[data-ex="' + exId + '"]');
-    if (ex && el) el.outerHTML = exHtml(ex);
-  }
-
-  function ligarTreino(d) {
-    app.oninput = (ev) => {
-      const t = ev.target;
-      if (t.id === 'notas') { SESS.notas = t.value; if (E.sessoes.includes(SESS)) salvar(); return; }
-      const card = t.closest('[data-ex]');
-      if (card && t.dataset.campo) {
-        const ex = d.exercicios.find((x) => x.id === card.dataset.ex);
-        const i = +t.closest('[data-i]').dataset.i;
-        const r = reg(SESS, ex);
-        r.series[i][t.dataset.campo] = num(t.value);
-        persistir(SESS);
-        return;
-      }
-      const cd = t.closest('[data-cardio]');
-      if (cd) {
-        const r = SESS.cardio[cd.dataset.cardio];
-        if (t.hasAttribute('data-cmin')) r.min = num(t.value);
-        if (t.hasAttribute('data-cvel')) r.vel = num(t.value);
-        persistir(SESS);
-      }
-    };
-    app.onchange = (ev) => {
-      const card = ev.target.closest('[data-ex]');
-      if (card && ev.target.dataset.campo === 'kg') {
-        // atualiza as dicas das séries seguintes sem perder o campo que vai receber foco
-        const ex = d.exercicios.find((x) => x.id === card.dataset.ex);
-        const i = +ev.target.closest('[data-i]').dataset.i;
-        const r = reg(SESS, ex);
-        card.querySelectorAll('[data-i]').forEach((row) => {
-          const j = +row.dataset.i;
-          if (j > i) { const inp = row.querySelector('[data-campo="kg"]'); if (inp && r.series[i].kg != null) inp.placeholder = fmt(r.series[i].kg); }
-        });
-      }
-    };
-    app.onclick = (ev) => {
-      const t = ev.target;
-      const irEl = t.closest('[data-ir]');
-      if (irEl) { ir(irEl.dataset.ir); return; }
-      if (t.closest('[data-check]')) {
-        const card = t.closest('[data-ex]');
-        const ex = d.exercicios.find((x) => x.id === card.dataset.ex);
-        const row = t.closest('[data-i]');
-        const i = +row.dataset.i;
-        const r = reg(SESS, ex);
-        const s = r.series[i];
-        if (s.feito) { s.feito = false; persistir(SESS); redesenharEx(d, ex.id); return; }
-        if (ex.tipo !== 'check') {
-          const kgIn = row.querySelector('[data-campo="kg"]'), repIn = row.querySelector('[data-campo="reps"]');
-          if (kgIn && num(kgIn.value) === null && num(kgIn.placeholder) !== null) s.kg = num(kgIn.placeholder);
-          else if (kgIn) s.kg = num(kgIn.value);
-          if (num(repIn.value) !== null) s.reps = num(repIn.value);
-          else if (num(repIn.placeholder) !== null && !/–/.test(repIn.placeholder)) s.reps = num(repIn.placeholder);
-          else { row.classList.add('treme'); setTimeout(() => row.classList.remove('treme'), 400); aviso('Informe as repetições, senhor.'); repIn.focus(); return; }
-        }
-        s.feito = true; s.hora = Date.now();
-        persistir(SESS);
-        redesenharEx(d, ex.id);
-        const ultimaDoEx = r.series.every((x) => x.feito);
-        if (ex.descanso) iniciarTimer(ex.descanso, ex.nome + ' · série ' + (i + 1) + '/' + ex.series + (ultimaDoEx ? ' · próximo exercício' : ''));
-        if (d.exercicios.every((x) => SESS.ex[x.id] && SESS.ex[x.id].series.every((y) => y.feito))) aviso('Todas as séries feitas. Falta o cardio do fim, senhor.');
-        return;
-      }
-      const cd = t.closest('[data-cardio]');
-      if (cd) {
-        const qual = cd.dataset.cardio, r = SESS.cardio[qual], c = d.cardio[qual];
-        if (t.closest('[data-ccheck]')) {
-          r.feito = !r.feito;
-          if (r.feito && r.min == null) r.min = c.min;
-          persistir(SESS);
-          cd.outerHTML = cardioHtml(d, qual);
-          return;
-        }
-        if (t.closest('[data-cronometro]')) {
-          const min = r.min != null ? r.min : c.min;
-          iniciarTimer(min * 60, 'Cardio · ' + c.como);
-          persistir(SESS);
-          return;
-        }
-      }
-      const cn = t.closest('[data-canela]');
-      if (cn) {
-        SESS.canela = +cn.dataset.canela; persistir(SESS);
-        app.querySelectorAll('[data-canela]').forEach((b) => b.classList.toggle('sel', +b.dataset.canela === SESS.canela));
-        return;
-      }
-      if (t.id === 'encerrar') encerrar(d);
-    };
-  }
-
   function encerrar(d) {
     const c = contagem(SESS);
     const fechar = () => {
@@ -711,30 +833,33 @@
       pararTimer();
       ir('resumo/' + SESS.id);
     };
-    if (!temAtividade(SESS)) { aviso('Nada registrado ainda, senhor.'); return; }
+    if (!temAtividade(SESS)) { aviso('Nada registrado ainda.'); return; }
     if (!SESS.fim && c.feitas < c.tot) {
-      modal('Encerrar a missão?', '<div class="alfred">Faltam ' + (c.tot - c.feitas) + ' séries. Encerro assim mesmo, senhor?</div>',
+      modal('Encerrar o treino?', '<div class="alfred">Faltam ' + (c.tot - c.feitas) + ' séries. Encerrar assim mesmo?</div>',
         [{ rot: 'Encerrar', acao: fechar }, { rot: 'Voltar ao treino', cls: 'sec' }]);
       return;
     }
     fechar();
   }
 
-  /* ---------- tela: patrulha (domingo) ---------- */
+  /* ---------- tela: ar livre (domingo) ---------- */
   function telaPatrulha(d) {
     const p = SESS.patrulha || {};
     const chips = E.plano.patrulha.map((x) => '<button data-tipo="' + x.id + '" class="' + (p.tipo === x.id ? 'sel' : '') + '">' + esc(x.nome) + '</button>').join('');
     const alvo = E.plano.patrulha.find((x) => x.id === p.tipo);
+    document.body.classList.add('estreito');
     app.innerHTML =
-      '<div style="font-family:var(--cond);letter-spacing:.3em;font-size:12px;color:var(--sinal)">DOM · PATRULHA</div><h1>Patrulha</h1>' +
-      '<div class="alfred">Ar livre, senhor. Uma vez por mês os tiros; nos outros domingos, ritmo de conversa.</div>' +
+      '<div class="tr-cab"><button class="qd" data-ir="inicio" aria-label="Voltar ao início"><svg class="ic"><use href="#i-voltar"/></svg></button>' +
+      '<div class="meio">' + SIG[d.dia] + ' · ' + br(SESS.data) + '</div><span class="qd" style="visibility:hidden"></span></div>' +
+      '<div class="eb" style="margin-top:18px">Ar livre</div><div class="tr-nome">' + esc(tit(d)) + '</div>' +
+      '<div class="alfred" style="margin-top:12px">Uma vez por mês, tiros; nos outros domingos, ritmo de conversa.</div>' +
       '<label class="rot">Atividade</label><div class="chips">' + chips + '</div>' +
-      '<div class="alfred" id="alvo" style="margin-top:10px">' + (alvo ? 'Alvo: ' + esc(alvo.alvo) : 'Escolha a atividade.') + '</div>' +
+      '<div class="alfred" id="alvo" style="margin-top:12px">' + (alvo ? 'Alvo: ' + esc(alvo.alvo) : 'Escolha a atividade.') + '</div>' +
       '<div class="grade"><div><label class="rot">Distância</label><div class="campo"><input id="p-km" inputmode="decimal" value="' + (p.km != null ? fmt(p.km) : '') + '" placeholder="0"><span>km</span></div></div>' +
       '<div><label class="rot">Tempo</label><div class="campo"><input id="p-min" inputmode="numeric" value="' + (p.min != null ? fmt(p.min) : '') + '" placeholder="0"><span>min</span></div></div></div>' +
       canelaHtml() +
       '<label class="rot">Observações</label><textarea class="inp" id="notas">' + esc(SESS.notas) + '</textarea>' +
-      '<button class="btn" id="encerrar" style="margin-top:16px">' + (SESS.fim ? 'Salvar alterações' : 'Encerrar patrulha') + '</button>';
+      '<button class="btn" id="encerrar" style="margin-top:18px">' + (SESS.fim ? 'Salvar alterações' : 'Encerrar') + '</button>';
     const pat = () => { SESS.patrulha = SESS.patrulha || {}; return SESS.patrulha; };
     app.oninput = (ev) => {
       const t = ev.target;
@@ -745,12 +870,13 @@
     app.onchange = null;
     app.onclick = (ev) => {
       const t = ev.target;
+      const irEl = t.closest('[data-ir]'); if (irEl) { ir(irEl.dataset.ir); return; }
       const tp = t.closest('[data-tipo]');
       if (tp) { pat().tipo = tp.dataset.tipo; persistir(SESS); telaPatrulha(d); return; }
       const cn = t.closest('[data-canela]');
       if (cn) { SESS.canela = +cn.dataset.canela; persistir(SESS); app.querySelectorAll('[data-canela]').forEach((b) => b.classList.toggle('sel', +b.dataset.canela === SESS.canela)); return; }
       if (t.id === 'encerrar') {
-        if (!SESS.patrulha || !SESS.patrulha.tipo) { aviso('Escolha a atividade, senhor.'); return; }
+        if (!SESS.patrulha || !SESS.patrulha.tipo) { aviso('Escolha a atividade.'); return; }
         if (!SESS.fim) SESS.fim = Date.now();
         persistir(SESS); ir('resumo/' + SESS.id);
       }
@@ -758,12 +884,11 @@
   }
 
   /* ---------- tela: resumo ---------- */
+  const focoDe = (s) => (s.foto && (s.foto.foco || s.foto.nome)) || tit(diaPorId(s.dia));
   function telaResumo(id) {
     const s = E.sessoes.find((x) => x.id === id);
     if (!s) return ir('');
     const d = diaPorId(s.dia);
-    app.onclick = (ev) => { const i = ev.target.closest('[data-ir]'); if (i) ir(i.dataset.ir); };
-    app.oninput = null; app.onchange = null;
     const dur = s.fim && s.inicio ? Math.round((s.fim - s.inicio) / 60000) : null;
     let stats = '', extra = '';
     if (d.patrulha) {
@@ -778,21 +903,21 @@
       const volAnt = ant ? volume(ant) : null;
       const delta = volAnt ? Math.round(100 * (vol - volAnt) / volAnt) : null;
       stats = st(c.feitas + '/' + c.tot, 'séries') + st(dur != null ? dur : '–', 'minutos') +
-        st(fmt(Math.round(vol)), 'kg movidos') + st(delta === null ? '–' : (delta > 0 ? '+' : '') + delta + '%', 'vs. último ' + d.nome.toLowerCase());
+        st(fmtMil(vol), 'kg movidos') + st(delta === null ? '–' : (delta > 0 ? '+' : '') + delta + '%', 'vs. treino anterior');
       const cal = calorias(s);
-      if (cal) stats = '<div class="stat kcal"><div class="v">' + esc(cal.kcal) + ' kcal</div><div class="l">gastas no treino · carga × reps ÷ 40</div></div>' + stats;
-      const recordes = exDe(s).filter((ex) => {
+      if (cal) stats = '<div class="stat kcal"><div class="v">' + fmtMil(cal.kcal) + ' kcal</div><div class="l">estimativa · carga × reps ÷ 40</div></div>' + stats;
+      const recs = exDe(s).filter((ex) => {
         const atual = maxKg(s.ex[ex.id]); if (!atual) return false;
         const ants = E.sessoes.filter((o) => o !== s && o.ex[ex.id] && (o.data < s.data || (o.data === s.data && (o.inicio || 0) < (s.inicio || 0))));
         if (!ants.length) return false;
         return atual > Math.max.apply(null, ants.map((o) => maxKg(o.ex[ex.id])));
       });
-      if (recordes.length) extra += '<h2>Recordes de carga</h2>' + recordes.map((ex) => '<div class="item"><span>' + esc(ex.nome) + '</span><b>' + fmt(maxKg(s.ex[ex.id])) + ' kg</b></div>').join('');
+      if (recs.length) extra += '<h2>Recordes de carga</h2>' + recs.map((ex) => '<div class="rl"><span>' + esc(ex.nome) + '</span><span><b>' + fmt(maxKg(s.ex[ex.id])) + ' kg</b></span></div>').join('');
     }
-    app.innerHTML = '<div style="font-family:var(--cond);letter-spacing:.3em;font-size:12px;color:var(--sinal)">' + SIG[d.dia] + ' · ' + br(s.data) + '</div>' +
-      '<h1>' + esc(d.nome) + ' concluída</h1><div class="alfred">' + esc(sorteia(FALAS_FIM)) + '</div>' +
+    app.innerHTML = '<div class="eb">Treino concluído · ' + SIG[deIso(s.data).getDay()] + ' ' + br(s.data) + '</div>' +
+      '<h1 style="margin-top:8px">' + esc(focoDe(s)) + '</h1><div class="alfred" style="margin-top:12px">' + esc(sorteia(FALAS_FIM)) + '</div>' +
       '<div class="grade">' + stats + '</div>' + extra +
-      '<div class="rodape" style="margin-top:18px"><button class="btn sec" data-ir="treino/' + d.id + '/' + s.id + '">Editar</button><button class="btn" data-ir="">Batcaverna</button></div>' +
+      '<div class="rodape" style="margin-top:20px"><button class="btn sec" data-ir="treino/' + d.id + '/' + s.id + '">Editar</button><button class="btn" data-ir="inicio">Início</button></div>' +
       '<div class="assin">O RESULTADO FALA.</div>';
   }
   const st = (v, l) => '<div class="stat"><div class="v">' + esc(v) + '</div><div class="l">' + esc(l) + '</div></div>';
@@ -809,31 +934,30 @@
     let lista = ss.map((s) => {
       const d = diaPorId(s.dia);
       let info;
-      if (d.patrulha) { const p = s.patrulha || {}; info = (p.km != null ? fmt(p.km) + ' km' : '') + (p.min != null ? ' · ' + fmt(p.min) + ' min' : ''); }
+      if (!d || d.patrulha) { const p = s.patrulha || {}; info = 'ar livre' + (p.km != null ? ' · ' + fmt(p.km) + ' km' : '') + (p.min != null ? ' · ' + fmt(p.min) + ' min' : ''); }
       else { const c = contagem(s); info = c.feitas + '/' + c.tot + ' séries' + (s.fim && s.inicio ? ' · ' + Math.round((s.fim - s.inicio) / 60000) + ' min' : ''); }
-      return '<button class="item" data-ir="sessao/' + s.id + '"><div><div><b>' + SIG[deIso(s.data).getDay()] + ' ' + br(s.data) + '</b> · ' + esc(d.nome) + '</div><div class="s">' + esc(info) + (s.fim ? '' : ' · em aberto') + '</div></div><div>›</div></button>';
+      return '<button class="item" data-ir="sessao/' + s.id + '"><div><div><b>' + SIG[deIso(s.data).getDay()] + ' ' + br(s.data) + '</b> · ' + esc(focoDe(s)) + '</div><div class="s">' + esc(info) + (s.fim ? '' : ' · em aberto') + '</div></div><span class="muted">›</span></button>';
     }).join('');
-    if (!lista) lista = '<div class="vazio">Nenhum treino registrado ainda, senhor. A primeira página da história é hoje.</div>';
+    if (!lista) lista = '<div class="vazio">Nenhum treino registrado ainda. O primeiro pode ser hoje.</div>';
     const ck = E.checkins.slice().reverse().slice(0, 8).map((c) => '<tr><td>' + br(c.data) + '</td><td>' + (c.peso != null ? fmt(c.peso) + ' kg' : '–') + '</td><td>' + (c.cintura != null ? fmt(c.cintura) + ' cm' : '–') + '</td></tr>').join('');
-    app.innerHTML = '<h1>Evolução</h1><div class="alfred">Os arquivos da Wayne Enterprises, senhor.</div>' +
-      '<label class="rot">Evolução de um exercício</label><select class="sel-ex" id="sel-ex"><option value="">Escolha…</option>' + opcoes + '</select>' +
-      (ck ? '<h2>Check-ins</h2><table class="tabela"><tr><th>Data</th><th>Peso</th><th>Cintura</th></tr>' + ck + '</table>' : '') +
-      '<h2>Treinos</h2>' + lista;
+    app.innerHTML = '<div class="pn-topo"><h1>Histórico</h1><div class="pn-acoes"><button class="btn sec peq" data-ir="relatorio">Relatório</button><button class="btn sec peq" id="h-ck">Check-in</button></div></div>' +
+      '<div class="pn p2 hist" style="margin-top:18px"><div><h2 style="margin-top:0">Treinos</h2>' + lista + '</div>' +
+      '<div><h2 style="margin-top:0">Evolução de um exercício</h2><select class="sel-ex" id="sel-ex"><option value="">Escolha…</option>' + opcoes + '</select>' +
+      (ck ? '<h2>Check-ins</h2><table class="tabela"><tr><th>Data</th><th>Peso</th><th>Cintura</th></tr>' + ck + '</table>' : '') + '</div></div>';
     $('#sel-ex').onchange = (ev) => { if (ev.target.value) ir('evolucao/' + ev.target.value); };
-    app.onclick = (ev) => { const i = ev.target.closest('[data-ir]'); if (i) ir(i.dataset.ir); };
-    app.oninput = null; app.onchange = null;
+    $('#h-ck').onclick = () => abrirCheckin(telaHistorico);
   }
 
   function telaSessao(id) {
     const s = E.sessoes.find((x) => x.id === id);
     if (!s) return ir('historico');
     const d = diaPorId(s.dia);
-    let h = '<div style="font-family:var(--cond);letter-spacing:.3em;font-size:12px;color:var(--sinal)">' + SIG[deIso(s.data).getDay()] + ' · ' + br(s.data) + '</div><h1>' + esc(d.nome) + '</h1>';
+    let h = '<div class="eb">' + SIG[deIso(s.data).getDay()] + ' · ' + br(s.data) + '</div><h1 style="margin-top:8px">' + esc(focoDe(s)) + '</h1>';
     if (d.patrulha) {
       const p = s.patrulha || {}; const tp = E.plano.patrulha.find((x) => x.id === p.tipo);
-      h += '<table class="tabela"><tr><td>Atividade</td><td>' + esc(tp ? tp.nome : '–') + '</td></tr><tr><td>Distância</td><td>' + (p.km != null ? fmt(p.km) + ' km' : '–') + '</td></tr><tr><td>Tempo</td><td>' + (p.min != null ? fmt(p.min) + ' min' : '–') + '</td></tr><tr><td>Canela</td><td>' + (s.canela != null ? s.canela + '/10' : '–') + '</td></tr></table>';
+      h += '<table class="tabela" style="margin-top:14px"><tr><td>Atividade</td><td>' + esc(tp ? tp.nome : '–') + '</td></tr><tr><td>Distância</td><td>' + (p.km != null ? fmt(p.km) + ' km' : '–') + '</td></tr><tr><td>Tempo</td><td>' + (p.min != null ? fmt(p.min) + ' min' : '–') + '</td></tr><tr><td>Canela</td><td>' + (s.canela != null ? s.canela + '/10' : '–') + '</td></tr></table>';
     } else {
-      h += '<table class="tabela"><tr><th>Exercício</th><th>Séries</th></tr>';
+      h += '<table class="tabela" style="margin-top:14px"><tr><th>Exercício</th><th>Séries</th></tr>';
       if (d.cardio) h += '<tr><td>Cardio começo</td><td>' + textoCardio(s.cardio.inicio) + '</td></tr>';
       exDe(s).forEach((ex) => { h += '<tr><td>' + esc(ex.nome) + '</td><td>' + (esc(textoSeries(ex, s.ex[ex.id] && s.ex[ex.id].series)) || '–') + '</td></tr>'; });
       if (d.cardio) h += '<tr><td>Cardio fim</td><td>' + textoCardio(s.cardio.fim) + '</td></tr>';
@@ -841,14 +965,13 @@
       h += '</table>';
     }
     if (s.notas) h += '<h2>Observações</h2><div class="alfred">' + esc(s.notas) + '</div>';
-    h += '<div class="rodape" style="margin-top:18px"><button class="btn sec" id="apagar">Apagar</button><button class="btn" data-ir="treino/' + d.id + '/' + s.id + '">Editar</button></div>';
+    h += '<div class="rodape" style="margin-top:20px"><button class="btn sec" id="apagar">Apagar</button><button class="btn" data-ir="treino/' + d.id + '/' + s.id + '">Editar</button></div>';
     app.innerHTML = h;
     app.onclick = (ev) => {
       const i = ev.target.closest('[data-ir]'); if (i) { ir(i.dataset.ir); return; }
-      if (ev.target.id === 'apagar') modal('Apagar este treino?', '<div class="alfred">Os registros de ' + br(s.data) + ' serão apagados do aparelho. Não dá para desfazer, a não ser por um backup.</div>',
+      if (ev.target.id === 'apagar') modal('Apagar este treino?', '<div class="alfred">Os registros de ' + br(s.data) + ' serão apagados. Não dá para desfazer, a não ser por um backup.</div>',
         [{ rot: 'Apagar', acao: () => { E.sessoes = E.sessoes.filter((x) => x !== s); salvar(); ir('historico'); } }, { rot: 'Cancelar', cls: 'sec' }]);
     };
-    app.oninput = null; app.onchange = null;
   }
   const textoCardio = (r) => r && r.feito ? (r.min != null ? fmt(r.min) + ' min' : 'feito') + (r.vel != null ? ' a ' + fmt(r.vel) + ' km/h' : '') : '–';
 
@@ -859,24 +982,17 @@
     const ss = E.sessoes.filter((s) => s.ex[exId] && s.ex[exId].series.some((x) => x.feito)).sort(ordemSessao);
     const val = (s) => ex.tipo === 'tempo' ? Math.max.apply(null, s.ex[exId].series.filter((x) => x.feito).map((x) => num(x.reps) || 0)) : maxKg(s.ex[exId]);
     const unid = ex.tipo === 'tempo' ? 's' : 'kg';
-    let graf = '<div class="vazio">Sem registros ainda.</div>';
-    if (ss.length) {
-      const vs = ss.map(val), mn = Math.min.apply(null, vs), mx = Math.max.apply(null, vs);
-      const W = 320, H = 150, P = 18;
-      const x = (i) => ss.length === 1 ? W / 2 : P + i * (W - 2 * P) / (ss.length - 1);
-      const y = (v) => mx === mn ? H / 2 : H - P - (v - mn) * (H - 2 * P) / (mx - mn);
-      const pts = vs.map((v, i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ');
-      graf = '<svg class="grafico" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
-        '<polyline points="' + pts + '" fill="none" stroke="#e3b04b" stroke-width="2.5" vector-effect="non-scaling-stroke"/>' +
-        vs.map((v, i) => '<circle cx="' + x(i) + '" cy="' + y(v) + '" r="3.5" fill="#ece7dd"/>').join('') + '</svg>' +
-        '<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--apagado)"><span>' + br(ss[0].data) + ' · ' + fmt(vs[0]) + ' ' + unid + '</span><span>' + br(ss[ss.length - 1].data) + ' · ' + fmt(vs[vs.length - 1]) + ' ' + unid + '</span></div>';
+    const pts = ss.map((s) => ({ d: s.data, v: val(s) }));
+    let topo = '';
+    if (pts.length) {
+      const a = pts[0].v, b = pts[pts.length - 1].v, p = a ? Math.round(100 * (b - a) / a) : 0;
+      topo = '<div class="evo-v">' + fmt(b) + ' ' + unid + (pts.length > 1 ? '<em class="' + (p < 0 ? 'neg' : '') + '">' + (p >= 0 ? '▲ +' : '▼ ') + p + '% desde ' + br(pts[0].d) + '</em>' : '') + '</div>';
     }
     const linhas = ss.slice().reverse().map((s) => '<tr><td>' + br(s.data) + '</td><td>' + esc(textoSeries(ex, s.ex[exId].series)) + '</td></tr>').join('');
-    app.innerHTML = '<div style="font-family:var(--cond);letter-spacing:.3em;font-size:12px;color:var(--sinal)">' + SIG[o.d.dia] + ' · ' + esc(o.d.nome) + '</div><h1>' + esc(ex.nome) + '</h1>' +
-      '<div class="alfred">' + prescricao(ex) + ' · ' + (ex.tipo === 'tempo' ? 'maior tempo' : 'maior carga') + ' por treino</div>' +
-      '<div class="cartao">' + graf + '</div>' +
-      (linhas ? '<table class="tabela"><tr><th>Data</th><th>Séries</th></tr>' + linhas + '</table>' : '');
-    app.onclick = null; app.oninput = null; app.onchange = null;
+    app.innerHTML = '<div class="eb">' + SIG[o.d.dia] + ' · ' + esc(tit(o.d)) + '</div><h1 style="margin-top:8px">' + esc(ex.nome) + '</h1>' +
+      '<div class="alfred" style="margin-top:12px">' + prescricao(ex) + ' · ' + (ex.tipo === 'tempo' ? 'maior tempo' : 'maior carga') + ' por treino</div>' +
+      '<div class="hud cartao" style="padding:18px">' + topo + linha(pts, unid) + '</div>' +
+      (linhas ? '<table class="tabela" style="margin-top:14px"><tr><th>Data</th><th>Séries</th></tr>' + linhas + '</table>' : '');
   }
 
   /* ---------- relatório semanal ---------- */
@@ -884,11 +1000,11 @@
     const ini = deIso(iniIso), fimIso = iso(addDias(ini, 6));
     const ss = E.sessoes.filter((s) => s.data >= iniIso && s.data <= fimIso && temAtividade(s)).sort(ordemSessao);
     const L = [];
-    L.push('TREINO DO BRUCE · RELATÓRIO SEMANAL');
+    L.push('RITMO · RELATÓRIO SEMANAL DE TREINO');
     L.push('Semana: ' + br(iniIso) + ' a ' + br(fimIso) + '/' + ini.getFullYear());
     const feitos = E.plano.dias.filter((d) => ss.some((s) => s.dia === d.id));
     const faltou = E.plano.dias.filter((d) => !ss.some((s) => s.dia === d.id));
-    L.push('Treinos feitos: ' + feitos.length + ' de 7' + (faltou.length ? ' · faltou: ' + faltou.map((d) => SIG[d.dia] + ' ' + d.nome).join(', ') : ''));
+    L.push('Treinos feitos: ' + feitos.length + ' de 7' + (faltou.length ? ' · faltou: ' + faltou.map((d) => SIG[d.dia] + ' ' + tit(d)).join(', ') : ''));
 
     const ckSem = E.checkins.filter((c) => c.data <= fimIso);
     if (ckSem.length) {
@@ -907,7 +1023,7 @@
       const wd = deIso(s.data).getDay();
       const dur = s.fim && s.inicio ? ' · ' + Math.round((s.fim - s.inicio) / 60000) + ' min' : '';
       L.push('');
-      L.push('== ' + SIG[wd] + ' ' + br(s.data) + ' · ' + d.nome + ' (' + d.foco + ')' + (wd !== d.dia ? ' · reposição de ' + NOME_DIA[d.dia] : '') + dur + (s.fim ? '' : ' · não encerrado'));
+      L.push('== ' + SIG[wd] + ' ' + br(s.data) + ' · ' + tit(d) + (wd !== d.dia ? ' · reposição de ' + NOME_DIA[d.dia] : '') + dur + (s.fim ? '' : ' · não encerrado'));
       if (d.patrulha) {
         const p = s.patrulha || {}; const tp = E.plano.patrulha.find((x) => x.id === p.tipo);
         const pace = p.km && p.min ? p.min / p.km : null;
@@ -949,7 +1065,7 @@
     const ini = iso(inicioSemana(base));
     const texto = gerarRelatorio(ini);
     const nome = 'relatorio-treino-' + ini + '.txt';
-    app.innerHTML = '<h1>Relatório</h1><div class="alfred">Envie para o Alfred, senhor. Ajustamos as cargas com calma.</div>' +
+    app.innerHTML = '<h1>Relatório</h1><div class="alfred" style="margin-top:12px">Semana de ' + br(ini) + ' a ' + br(iso(addDias(deIso(ini), 6))) + '. Compartilhe com quem ajusta as suas cargas.</div>' +
       '<div class="rodape" style="margin-bottom:10px"><button class="btn sec" id="ant">‹ Semana</button><button class="btn sec" id="prox">Semana ›</button></div>' +
       '<pre class="rel">' + esc(texto) + '</pre>' +
       '<button class="btn" id="compartilhar" style="margin-top:12px">Compartilhar</button>' +
@@ -958,7 +1074,7 @@
     $('#ant').onclick = () => ir('relatorio/' + iso(addDias(deIso(ini), -7)));
     $('#prox').onclick = () => ir('relatorio/' + iso(addDias(deIso(ini), 7)));
     $('#compartilhar').onclick = async () => { if (await compartilhar(texto, nome, 'text/plain')) marcar(); };
-    $('#copiar').onclick = async () => { if (await copiar(texto)) { aviso('Copiado. É só colar na conversa com o Alfred.'); marcar(); } else aviso('Não consegui copiar.'); };
+    $('#copiar').onclick = async () => { if (await copiar(texto)) { aviso('Copiado. É só colar na conversa.'); marcar(); } else aviso('Não consegui copiar.'); };
     $('#baixar').onclick = () => { baixar(texto, nome, 'text/plain'); marcar(); aviso('Arquivo salvo.'); };
     app.onclick = null; app.oninput = null; app.onchange = null;
   }
@@ -990,7 +1106,6 @@
   const opts = (l, v) => l.map(([k, r]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + r + '</option>').join('');
 
   function telaPlano(planoId) {
-    document.body.classList.add('largo');
     if (!RASC || (planoId && RASC.id !== planoId)) {
       const id = planoId && E.planos[planoId] ? planoId : E.planoAtivo;
       RASC = { id, plano: clone(E.planos[id]), sujo: false };
@@ -1000,18 +1115,18 @@
     const ativo = RASC.id === E.planoAtivo;
     const planos = Object.keys(E.planos).map((id) => '<option value="' + esc(id) + '"' + (id === RASC.id ? ' selected' : '') + '>' + esc(E.planos[id].nome) + (id === E.planoAtivo ? ' (ativo)' : '') + '</option>').join('');
     const dias = P.dias.slice().sort((a, b) => ((a.dia + 6) % 7) - ((b.dia + 6) % 7))
-      .map((x) => '<button data-dia="' + x.id + '" class="' + (x.id === d.id ? 'sel' : '') + '">' + SIG[x.dia] + ' · ' + esc(x.nome) + '</button>').join('');
-    let h = '<h1>Planos</h1><div class="alfred">Monte o treino aqui, senhor. O celular recebe sozinho quando o plano ativo é salvo.</div>' +
+      .map((x) => '<button data-dia="' + x.id + '" class="' + (x.id === d.id ? 'sel' : '') + '">' + SIG[x.dia] + ' · ' + esc(tit(x)) + '</button>').join('');
+    let h = '<h1>Planos</h1><div class="alfred" style="margin-top:12px">Monte o treino aqui. Os outros aparelhos recebem sozinhos quando o plano ativo é salvo.</div>' +
       '<div class="ed-barra"><select class="inp" id="ed-plano">' + planos + '</select>' +
-      (ativo ? '<span class="selo">ATIVO NO CELULAR</span>' : '<button class="btn peq" id="ed-ativar">Ativar no celular</button>') +
+      (ativo ? '<span class="selo">PLANO ATIVO</span>' : '<button class="btn peq" id="ed-ativar">Ativar este plano</button>') +
       '<button class="btn sec peq" id="ed-duplicar">Duplicar</button>' +
       (!ativo ? '<button class="btn sec peq" id="ed-excluir">Excluir</button>' : '') + '</div>' +
       '<label class="rot">Nome do plano</label><input class="inp" data-p="nome" value="' + esc(P.nome || '') + '">' +
       '<h2>Dia</h2><div class="chips">' + dias + '</div>' +
       '<div class="grade" style="margin-top:12px"><div><label class="rot">Nome do dia</label><input class="inp" data-d="nome" value="' + esc(d.nome) + '"></div>' +
-      '<div><label class="rot">Foco</label><input class="inp" data-d="foco" value="' + esc(d.foco) + '"></div></div>';
+      '<div><label class="rot">Foco (título do treino)</label><input class="inp" data-d="foco" value="' + esc(d.foco) + '"></div></div>';
     if (d.patrulha) {
-      h += '<div class="alfred" style="margin-top:14px">Dia de ar livre (patrulha): registra atividade, distância e tempo, sem exercícios.</div>';
+      h += '<div class="alfred" style="margin-top:14px">Dia de ar livre: registra atividade, distância e tempo, sem exercícios.</div>';
     } else {
       if (d.cardio) {
         h += '<h2>Cardio</h2><div class="ed-cardio">' + ['inicio', 'fim'].map((q) =>
@@ -1107,7 +1222,7 @@
       if (t.id === 'ed-salvar') { salvarPlano(); return; }
       if (t.id === 'ed-ativar') {
         if (RASC.sujo) { aviso('Salve o plano antes de ativar.'); return; }
-        E.planoAtivo = RASC.id; definirPlano(); salvar(); aviso('Plano ativo. O celular passa a abrir este treino.'); telaPlano(); return;
+        E.planoAtivo = RASC.id; definirPlano(); salvar(); aviso('Plano ativo em todos os aparelhos.'); telaPlano(); return;
       }
       if (t.id === 'ed-duplicar') {
         const id = novoId('plano'), copia = clone(RASC.plano);
@@ -1138,7 +1253,7 @@
     P.versao = (P.versao || 0) + 1;
     E.planos[RASC.id] = P; definirPlano(); salvar();
     RASC = { id: RASC.id, plano: clone(P), sujo: false };
-    aviso(RASC.id === E.planoAtivo ? 'Plano salvo. O celular recebe na próxima abertura (ou na hora, se estiver aberto).' : 'Plano salvo.');
+    aviso(RASC.id === E.planoAtivo ? 'Plano salvo. Os outros aparelhos recebem na hora ou na próxima abertura.' : 'Plano salvo.');
     telaPlano();
   }
 
@@ -1232,7 +1347,6 @@
   };
 
   function telaEstatisticas() {
-    document.body.classList.add('largo');
     const hoje = new Date(), hojeI = iso(hoje);
     const semIni = inicioSemana(hoje), semIniI = iso(semIni);
     const iniSem = addDias(semIni, -7 * (PERIODO - 1)), iniIso = iso(iniSem);
@@ -1272,7 +1386,7 @@
     const linhaR = (a, b, cls) => '<div class="rl' + (cls ? ' ' + cls : '') + '"><span>' + a + '</span><span>' + b + '</span></div>';
     const cartaoRec = '<div class="cartao"><h3>' + recTit + '</h3>' +
       (rec.length ? rec.slice(0, 6).map((r) => linhaR(esc(r.ex.nome), '<b>' + fmt(r.kg) + ' kg</b> × ' + r.reps + ' <span class="up">' + r.txt + '</span>')).join('')
-        : '<div class="rl apagado"><span>Nenhum recorde ainda. A semana não acabou, senhor.</span></div>') +
+        : '<div class="rl apagado"><span>Nenhum recorde ainda. A semana não acabou.</span></div>') +
       (maiorKcal && res(maiorKcal).kcal ? linhaR('Maior treino em kcal', '<b>' + fmt(res(maiorKcal).kcal) + '</b> · ' + NOME_DIA[deIso(maiorKcal.data).getDay()].toLowerCase()) : '') +
       (par.length ? linhaR('Parados há 3+ semanas sem subir carga', par.slice(0, 4).map((p) => esc(p.ex.nome) + ' (' + p.sem + ' sem)').join(', '), 'apagado bloco') : '') +
       '</div>';
@@ -1314,7 +1428,7 @@
 
     // ---- frequência (cada coluna é uma semana, de segunda a domingo)
     const porData = {};
-    ss.forEach((s) => { (porData[s.data] = porData[s.data] || []).push(nomeDe(s)); });
+    ss.forEach((s) => { (porData[s.data] = porData[s.data] || []).push(focoDe(s)); });
     const rec3 = iso(addDias(semIni, -21));
     let cel = '';
     for (let i = 0; i < PERIODO * 7; i++) {
@@ -1358,8 +1472,8 @@
     }).sort((x, y2) => y2.pct - x.pct);
 
     const periodos = [[4, '4 sem'], [12, '12 sem'], [26, '6 meses'], [52, '1 ano']].map(([p, r]) => '<button data-per="' + p + '" class="' + (p === PERIODO ? 'sel' : '') + '">' + r + '</button>').join('');
-    app.innerHTML = '<div class="pn-topo"><h1>Painel</h1><div class="chips">' + periodos + '</div></div>' +
-      '<div class="alfred">Os números da campanha, senhor. A semana conta de segunda a domingo.</div>' + kpis +
+    app.innerHTML = '<div class="pn-topo"><div><div class="eb">Semana de segunda a domingo</div><h1>Evolução</h1></div>' +
+      '<div class="pn-acoes"><div class="chips">' + periodos + '</div><button class="btn sec peq" id="pn-ck">Check-in</button></div></div>' + kpis +
       '<div class="pn p2">' + cartaoEvo + cartaoRec + '</div>' +
       '<div class="pn p11">' + cartaoKcal + cartaoFreq + '</div>' +
       '<div class="pn p3">' + medida('peso', 'kg', 'Peso') + medida('cintura', 'cm', 'Cintura') + cartaoGrupo + '</div>' +
@@ -1372,6 +1486,7 @@
     app.onclick = (ev) => {
       const p = ev.target.closest('[data-per]'); if (p) { PERIODO = +p.dataset.per; telaEstatisticas(); return; }
       const e = ev.target.closest('[data-evo]'); if (e) { EVO_EX = e.dataset.evo; telaEstatisticas(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      if (ev.target.closest('#pn-ck')) { abrirCheckin(telaEstatisticas); return; }
       if (ev.target.id === 'pn-meta') {
         modal('Meta de treinos por semana', '<div class="alfred">Quantos dias de treino por semana contam como semana cumprida?</div>' +
           '<input class="inp" id="pn-meta-n" inputmode="numeric" value="' + meta + '">', [
@@ -1395,19 +1510,22 @@
       '<div class="cartao"><h3>Conta</h3><div class="alfred" style="margin-bottom:8px">' + esc(u ? u.email : '') + '<br>' + esc(est) +
       (pend ? ' <b>' + pend + ' pendente' + (pend > 1 ? 's' : '') + '.</b>' : '') + '</div>' +
       '<div class="rodape"><button class="btn sec" id="sinc">Sincronizar agora</button><button class="btn sec" id="sair">Sair da conta</button></div></div>' +
-      '<div class="alfred">Seus treinos ficam no aparelho e na nuvem, senhor. O backup em arquivo é a garantia extra.</div>' +
+      '<div class="cartao"><h3>Seu nome</h3><div class="alfred" style="margin-bottom:10px">Aparece na saudação do início.</div>' +
+      '<div class="ed-linha"><input class="inp" id="b-nome" maxlength="24" value="' + esc(E.meta.nome || '') + '" placeholder="Como quer ser chamado"><button class="btn peq" id="b-nome-ok" style="margin:0">Salvar</button></div></div>' +
+      '<div class="alfred">Seus treinos ficam no aparelho e na nuvem. O backup em arquivo é a garantia extra.</div>' +
       '<div class="grade" style="margin-bottom:12px">' + st(n, 'treinos salvos') + st(E.checkins.length, 'check-ins') + '</div>' +
       '<button class="btn" id="exp">Exportar backup</button>' +
       '<button class="btn sec" id="imp">Importar backup ou plano</button><input type="file" id="arq" accept=".json,application/json" hidden>' +
       '<h2>Sobre as cargas</h2><div class="alfred">Halter: anote a carga de <b>um</b> halter. Barra: o total com as anilhas. Máquina e polia: o número do pino ou a carga indicada, sempre do mesmo jeito.</div>' +
-      '<div class="assin">TREINO DO BRUCE · ' + esc(E.plano.nome || 'PLANO') + '</div>';
+      '<div class="assin">RITMO · ' + esc(E.plano.nome || 'PLANO') + '</div>';
+    $('#b-nome-ok').onclick = () => { E.meta.nome = $('#b-nome').value.trim().slice(0, 24); salvar(); aviso('Nome salvo.'); };
     $('#sinc').onclick = async () => { await window.Nuvem.enviarAgora(); telaBackup(); };
     $('#sair').onclick = () => modal('Sair da conta?', '<div class="alfred">Os dados ficam guardados na nuvem. Para voltar, basta entrar de novo.' +
       (window.Nuvem.pendentes() ? ' <b>Atenção: há alterações ainda não enviadas; elas ficam neste aparelho até você entrar de novo.</b>' : '') + '</div>',
       [{ rot: 'Sair', acao: () => { window.Nuvem.sair(); } }, { rot: 'Cancelar', cls: 'sec' }]);
     $('#exp').onclick = () => {
       const txt = JSON.stringify({ app: 'treino-do-bruce', exportado: new Date().toISOString(), dados: E }, null, 1);
-      compartilhar(txt, 'backup-treino-bruce-' + hojeIso() + '.json', 'application/json');
+      compartilhar(txt, 'backup-ritmo-' + hojeIso() + '.json', 'application/json');
       E.meta.ultimoBackup = hojeIso(); salvar();
     };
     $('#imp').onclick = () => $('#arq').click();
@@ -1417,7 +1535,7 @@
       rd.onload = () => {
         try {
           const j = JSON.parse(rd.result);
-          if (j.dias && j.versao) { // arquivo de plano enviado pelo Alfred
+          if (j.dias && j.versao) { // arquivo de plano
             modal('Atualizar o plano?', '<div class="alfred">Plano versão ' + esc(j.versao) + '. Os treinos já registrados continuam.</div>',
               [{ rot: 'Atualizar plano', acao: () => { j.nome = j.nome || E.plano.nome; E.planos[E.planoAtivo] = j; definirPlano(); salvar(); aviso('Plano atualizado.'); telaBackup(); } }, { rot: 'Cancelar', cls: 'sec' }]);
             return;
@@ -1426,12 +1544,11 @@
           if (!Array.isArray(dados.sessoes)) throw new Error('formato');
           modal('Restaurar backup?', '<div class="alfred">' + dados.sessoes.length + ' treinos no arquivo. Os dados atuais da conta (aparelho e nuvem) serão substituídos pelos do arquivo.</div>',
             [{ rot: 'Restaurar', acao: () => { normalizar(dados); salvar(); aviso('Backup restaurado.'); ir(''); } }, { rot: 'Cancelar', cls: 'sec' }]);
-        } catch (e) { aviso('Arquivo inválido, senhor.'); }
+        } catch (e) { aviso('Arquivo inválido.'); }
       };
       rd.readAsText(f);
       ev.target.value = '';
     };
-    app.onclick = null; app.oninput = null; app.onchange = null;
   }
 
   /* ---------- offline (PWA) ---------- */
@@ -1447,12 +1564,12 @@
 
   /* ---------- login ---------- */
   function telaLogin(msg) {
+    document.body.classList.add('tela-login');
     $('#voltar').hidden = true; $('#topo-dir').textContent = '';
     const lembrado = localStorage.getItem('bruce-ultimo-email') || '';
     app.innerHTML =
       '<div class="login">' +
-      '<div class="login-marca">BRUCE</div><div class="login-sub">TREINO</div>' +
-      '<div class="alfred">Identifique-se, senhor.</div>' +
+      '<div class="login-marca"><span class="marca-q"><i></i><i></i><i></i><i></i></span>RITMO</div><div class="login-sub">TREINO</div>' +
       '<form id="f-login" autocomplete="on">' +
       '<label class="rot" for="l-email">E-mail</label><input class="inp" id="l-email" type="email" autocomplete="username" inputmode="email" value="' + esc(lembrado) + '" required>' +
       '<label class="rot" for="l-senha">Senha</label><input class="inp" id="l-senha" type="password" autocomplete="current-password" required>' +
@@ -1491,7 +1608,7 @@
   function partida() {
     if (!window.Nuvem || !window.Nuvem.disponivel()) { app.innerHTML = '<div class="vazio">Não consegui carregar o Firebase. Feche e abra o app de novo.</div>'; return; }
     window.Nuvem.iniciar();
-    app.innerHTML = '<div class="vazio">Abrindo a Batcaverna…</div>';
+    app.innerHTML = '<div class="vazio">Carregando…</div>';
     window.Nuvem.aoMudarUsuario((u) => {
       fecharModal();
       if (!u) { window.Nuvem.desconectar(); UID = null; E.sessoes = []; E.checkins = []; telaLogin(); return; }
