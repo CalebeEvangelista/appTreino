@@ -98,3 +98,62 @@ window.PLANO_PADRAO = {
     { id: "tiros", nome: "Corrida com tiros", alvo: "2 km leves + 6 x (1 min forte / 2 min andando) + 1 km leve" }
   ]
 };
+
+// Trocas de máquina (09/12/2026): 2 a 3 equivalentes por exercício, revisadas pelo painel de juízes.
+// equip define o degrau de carga da troca. O histórico de cada troca é separado do original.
+window.ALTERNATIVAS = (function () {
+  const A = (nome, equip) => ({ nome, equip });
+  const supinoReto = [A('Supino reto com halteres', 'halter'), A('Supino reto no Smith', 'barra'), A('Supino reto com barra', 'barra')];
+  const lateral = [A('Elevação lateral com halteres', 'halter'), A('Elevação lateral na polia (unilateral)', 'polia'), A('Elevação lateral na máquina', 'maquina')];
+  const roscaDireta = [A('Rosca alternada com halteres', 'halter'), A('Rosca na polia', 'polia'), A('Rosca Scott', 'barra')];
+  const puxada = [A('Puxada supinada', 'maquina'), A('Puxada na máquina articulada', 'maquina'), A('Barra fixa assistida', 'maquina')];
+  const flexora = [A('Flexora deitada', 'maquina'), A('Flexora em pé (unilateral)', 'maquina'), A('Mesa flexora', 'maquina')];
+  const panturrilha = [A('Panturrilha no leg press', 'maquina'), A('Panturrilha no Smith', 'barra'), A('Panturrilha unilateral com halter', 'halter')];
+  const tibial = [A('Tibial com anilha sentado', 'halter'), A('Tibial na parede', 'corpo'), A('Dorsiflexão na polia ou elástico', 'polia')];
+  return {
+    'seg-supino-incl-halter': [A('Supino inclinado no Smith', 'barra'), A('Supino inclinado na máquina', 'maquina'), A('Supino inclinado com barra', 'barra')],
+    'seg-supino-reto-maq': supinoReto,
+    'seg-crucifixo-incl': [A('Peck deck', 'maquina'), A('Crossover da polia baixa para cima', 'polia'), A('Crucifixo reto com halteres', 'halter')],
+    'seg-crossover': [A('Peck deck', 'maquina'), A('Crucifixo com halteres', 'halter'), A('Crossover unilateral', 'polia')],
+    'seg-desenv-maq': [A('Desenvolvimento com halteres sentado', 'halter'), A('Desenvolvimento no Smith', 'barra'), A('Desenvolvimento com barra sentado', 'barra')],
+    'seg-elev-lateral': lateral.filter((a) => a.equip !== 'halter').concat([A('Elevação lateral inclinada no banco', 'halter')]),
+    'seg-triceps-corda': [A('Tríceps na polia com barra reta ou V', 'polia'), A('Tríceps na máquina', 'maquina'), A('Coice na polia', 'polia')],
+    'seg-triceps-frances': [A('Tríceps francês na polia (corda)', 'polia'), A('Tríceps testa com barra W', 'barra'), A('Tríceps francês unilateral com halter', 'halter')],
+    'ter-puxada-alta': puxada,
+    'ter-remada-curvada': [A('Remada cavalinho (T-bar)', 'barra'), A('Remada curvada com halteres', 'halter'), A('Remada no Smith', 'barra')],
+    'ter-remada-baixa': [A('Serrote com halter', 'halter'), A('Remada na máquina', 'maquina'), A('Remada unilateral na polia', 'polia')],
+    'ter-pulldown': [A('Pullover com halter', 'halter'), A('Pulldown com corda', 'polia'), A('Pullover na máquina', 'maquina')],
+    'ter-crucifixo-inverso': [A('Peck deck invertido', 'maquina'), A('Crucifixo inverso com halteres no banco inclinado', 'halter'), A('Crucifixo inverso na polia', 'polia')],
+    'ter-rosca-direta': roscaDireta,
+    'ter-rosca-martelo': [A('Rosca martelo na corda (polia)', 'polia'), A('Rosca martelo cruzada', 'halter'), A('Rosca inversa com barra W', 'barra')],
+    'qua-agachamento': [A('Agachamento no Smith', 'barra'), A('Hack machine', 'maquina'), A('Agachamento goblet', 'halter')],
+    'qua-leg-press': [A('Hack machine', 'maquina'), A('Leg press horizontal', 'maquina'), A('Agachamento no Smith, pés à frente', 'barra')],
+    'qua-bulgaro': [A('Afundo com halteres', 'halter'), A('Passada (afundo andando)', 'halter'), A('Step-up no banco', 'halter')],
+    'qua-extensora': [A('Extensora unilateral', 'maquina'), A('Sissy squat assistido', 'corpo'), A('Leg press com pés baixos', 'maquina')],
+    'qua-adutora': [A('Adução na polia', 'polia'), A('Agachamento sumô com halter', 'halter'), A('Adução com elástico', 'corpo')],
+    'qua-flexora': flexora,
+    'qua-gemeos-pe': panturrilha,
+    'qua-tibial': tibial,
+    'qui-crunch-polia': [A('Abdominal na máquina', 'maquina'), A('Abdominal declinado com anilha', 'halter'), A('Canivete', 'corpo')],
+    'qui-elev-pernas': [A('Elevação de pernas na paralela (cadeira do capitão)', 'corpo'), A('Abdominal reverso no banco declinado', 'corpo'), A('Elevação de pernas no solo', 'corpo')],
+    'qui-pallof': [A('Pallof com elástico', 'corpo'), A('Pallof ajoelhado na polia', 'polia'), A('Lenhador na polia', 'polia')],
+    'qui-prancha': [A('Prancha lateral', 'corpo'), A('Dead bug', 'corpo'), A('Roda abdominal', 'corpo')],
+    'qui-farmer': [A('Farmer com anilhas', 'halter'), A('Suitcase carry (um lado)', 'halter'), A('Farmer com barra hexagonal', 'barra')],
+    'qui-face-pull': [A('Crucifixo inverso na polia', 'polia'), A('Peck deck invertido', 'maquina'), A('Face pull com elástico', 'corpo')],
+    'sex-supino-maq': supinoReto,
+    'sex-remada-maq': [A('Remada baixa com triângulo', 'polia'), A('Remada cavalinho (T-bar)', 'barra'), A('Remada apoiada com halter', 'halter')],
+    'sex-desenv-halter': [A('Desenvolvimento na máquina', 'maquina'), A('Desenvolvimento Arnold', 'halter'), A('Desenvolvimento no Smith', 'barra')],
+    'sex-puxada-neutra': [A('Remada sentada pegada neutra', 'polia'), A('Puxada supinada', 'maquina'), A('Barra fixa neutra assistida', 'maquina')],
+    'sex-elev-lat-polia': lateral.filter((a) => a.equip !== 'polia'),
+    'sex-rosca-w': roscaDireta,
+    'sex-triceps-testa': [A('Tríceps francês com halter', 'halter'), A('Tríceps testa na polia', 'polia'), A('Supino fechado', 'barra')],
+    'sab-stiff': [A('Stiff com halteres', 'halter'), A('Stiff no Smith', 'barra'), A('Good morning leve', 'barra')],
+    'sab-hip-thrust': [A('Elevação pélvica na máquina', 'maquina'), A('Elevação pélvica no Smith', 'barra'), A('Ponte de glúteo com halter', 'halter')],
+    'sab-stiff-uni': [A('Stiff unilateral na polia', 'polia'), A('Stiff com pés escalonados', 'halter'), A('Stiff unilateral no Smith', 'barra')],
+    'sab-cadeira-flexora': flexora,
+    'sab-abdutora': [A('Abdução na polia', 'polia'), A('Abdução com elástico', 'corpo'), A('Passada lateral com elástico', 'corpo')],
+    'sab-hiperextensao': [A('Hiperextensão 45° com anilha', 'halter'), A('Pull-through na polia', 'polia'), A('Superman no solo', 'corpo')],
+    'sab-gemeos-sentado': [A('Panturrilha no leg press', 'maquina'), A('Panturrilha unilateral com halter', 'halter'), A('Panturrilha no Smith', 'barra')],
+    'sab-tibial': tibial
+  };
+})();

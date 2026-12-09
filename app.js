@@ -141,15 +141,34 @@
   function prepararSessao(s) {
     const d = diaPorId(s.dia);
     if (!s.foto && d) s.foto = { nome: d.nome, foco: d.foco, exercicios: clone(d.exercicios), cardio: d.cardio ? clone(d.cardio) : null };
-    if (!s.resumo) {
+    if (!s.resumo || s.resumo.v !== 2) {
       const c = contagem(s), cal = calorias(s);
-      s.resumo = { kcal: cal ? cal.kcal : 0, kgMovidos: Math.round(volume(s)), feitas: c.feitas, total: c.tot,
+      s.resumo = { v: 2, kcal: cal ? cal.kcal : 0, indice: cal ? cal.indice : 0, kgMovidos: Math.round(volume(s)), feitas: c.feitas, total: c.tot,
         minutos: s.fim && s.inicio ? Math.round((s.fim - s.inicio) / 60000) : null };
     }
   }
   const exDe = (s) => (s.foto && s.foto.exercicios) || ((diaPorId(s.dia) || {}).exercicios) || [];
+  /* ---------- troca de máquina ----------
+     r.var = { id: '<exId>~<slug>', nome, equip } quando o exercício foi feito em outra máquina.
+     A troca fica no registro do dia; histórico, sugestão de carga e recordes seguem o exercício feito de verdade.
+     E.meta.trocas[exId] guarda a troca "sempre nesta academia". */
+  const varId = (r) => (r && r.var && r.var.id) || null;
+  function altsDe(ex) {
+    const l = (window.ALTERNATIVAS && window.ALTERNATIVAS[ex.id]) || ex.alt || [];
+    return l.map((a) => ({ id: ex.id + '~' + slug(a.nome), nome: a.nome, equip: a.equip || ex.equip }));
+  }
+  const exEf = (ex, r) => (r && r.var) ? Object.assign({}, ex, { nome: r.var.nome, equip: r.var.equip || ex.equip, orig: ex.nome }) : ex;
+  function regDe(s, chave) {
+    const base = chave.split('~')[0], r = s.ex[base];
+    return r && (varId(r) || base) === chave ? r : null;
+  }
+  const chaveDe = (ex, r) => varId(r) || ex.id;
   function reg(sess, ex) {
-    if (!sess.ex[ex.id]) sess.ex[ex.id] = { series: [] };
+    if (!sess.ex[ex.id]) {
+      sess.ex[ex.id] = { series: [] };
+      const fixa = E.meta.trocas && E.meta.trocas[ex.id];
+      if (fixa) sess.ex[ex.id].var = clone(fixa);
+    }
     const l = sess.ex[ex.id].series;
     while (l.length < ex.series) l.push({ kg: null, reps: null, feito: false });
     return sess.ex[ex.id];
@@ -159,7 +178,9 @@
   const ordemSessao = (a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : (a.inicio || 0) - (b.inicio || 0));
 
   function anteriorEx(exId, sess) {
-    const lista = E.sessoes.filter((s) => s !== sess && s.ex[exId] && s.ex[exId].series.some((x) => x.feito) &&
+    // mesma máquina: só compara com treinos em que o exercício foi feito do mesmo jeito (original ou a mesma troca)
+    const v = varId(sess.ex[exId]);
+    const lista = E.sessoes.filter((s) => s !== sess && s.ex[exId] && varId(s.ex[exId]) === v && s.ex[exId].series.some((x) => x.feito) &&
       (s.data < sess.data || (s.data === sess.data && (s.inicio || 0) < (sess.inicio || Date.now()))));
     lista.sort(ordemSessao);
     return lista[lista.length - 1] || null;
@@ -178,26 +199,49 @@
     if (equip === 'corpo') return 2.5;          // anilha/colete
     return kg >= 60 ? 5 : 2.5;                  // máquina e polia: próximo pino
   }
+  /* Regra (revisada em 09/12/2026, com o painel de juízes):
+     - carga de referência = a MAIOR carga em que ele fez ao menos o piso da faixa. Séries mais leves (aquecimento,
+       pirâmide) não atrapalham; uma tentativa mais pesada que ficou abaixo do piso fica registrada, mas não vira referência;
+     - sobe quando TODAS as séries com a carga de referência bateram o topo; passou 2+ reps do topo = dois degraus (teto);
+     - nenhuma série chegou ao piso: manter a maior carga; só reduz 5% se repetir na próxima;
+     - sem carga (peso do corpo): progride por reps, depois com anilha. Nada de "0 kg". */
+  function referencia(ex, f) {
+    const kgDe = (s) => num(s.kg) || 0, repsDe = (s) => num(s.reps) || 0;
+    const top = Math.max.apply(null, f.map(kgDe));
+    const validas = f.filter((s) => repsDe(s) >= ex.min);
+    const ref = validas.length ? Math.max.apply(null, validas.map(kgDe)) : top;
+    const naRef = f.filter((s) => kgDe(s) === ref).map(repsDe);
+    const acima = f.filter((s) => kgDe(s) > ref);
+    return { top, ref, naRef, acima, temValida: validas.length > 0 };
+  }
   function sugestao(ex, series) {
     if (!series || ex.tipo === 'check') return null;
     const f = series.filter((s) => s.feito);
     if (!f.length) return null;
     if (f.length < ex.series) return { acao: 'manter', texto: 'Fez ' + f.length + ' de ' + ex.series + ' séries: manter e completar todas.' };
-    const reps = f.map((s) => num(s.reps) || 0);
     if (ex.tipo === 'tempo') {
-      if (reps.every((r) => r >= ex.max)) return { acao: 'subir', texto: 'Bateu ' + ex.max + ' s em todas: suba 10 s por série.' };
+      const t = f.map((s) => num(s.reps) || 0);
+      if (t.every((r) => r >= ex.max)) return { acao: 'subir', texto: 'Bateu ' + ex.max + ' s em todas: suba 10 s por série.' };
       return { acao: 'manter', texto: 'Buscar ' + ex.max + ' s em todas.' };
     }
-    const kgs = f.map((s) => num(s.kg) || 0);
-    const kgMin = Math.min.apply(null, kgs);
     const unid = ex.tipo === 'distancia' ? ' m' : ' reps';
-    if (reps.every((r) => r >= ex.max)) {
-      if (!kgMin && ex.equip === 'corpo') return { acao: 'subir', texto: 'Bateu o topo em todas: acrescente 2,5 kg (anilha) ou 2 reps.' };
-      const novo = kgMin + degrau(ex.equip, kgMin);
-      return { acao: 'subir', kg: novo, texto: 'Bateu ' + ex.max + unid + ' em todas com ' + fmt(kgMin) + ' kg: subir para ' + fmt(novo) + ' kg.' };
+    const { ref, naRef, acima, temValida } = referencia(ex, f);
+    const bateu = naRef.every((r) => r >= ex.max);
+    const obs = acima.length ? ' (' + acima.map((s) => fmt(num(s.kg)) + '×' + fmt(num(s.reps))).join(', ') + ' ficou abaixo da faixa)' : '';
+    if (!ref) { // peso do corpo, sem anilha
+      if (bateu) return { acao: 'subir', texto: 'Bateu ' + ex.max + unid + ' em todas: acrescente uma anilha leve ou use a versão mais difícil.' };
+      return { acao: 'manter', texto: 'Peso do corpo: buscar ' + ex.max + unid + ' em todas.' };
     }
-    if (reps.some((r) => r < ex.min)) return { acao: 'manter', texto: 'Abaixo de ' + ex.min + unid + ': manter ' + fmt(kgMin) + ' kg. Se repetir, reduzir 5%.' };
-    return { acao: 'manter', texto: 'Manter ' + fmt(kgMin) + ' kg e buscar ' + ex.max + unid + ' em todas.' };
+    if (!temValida) return { acao: 'manter', texto: 'Abaixo de ' + ex.min + unid + ' com ' + fmt(ref) + ' kg: manter. Se repetir na próxima, reduzir 5%.' };
+    if (bateu) {
+      const folga = Math.min.apply(null, naRef) - ex.max;
+      const passos = ex.tipo !== 'distancia' && folga >= 2 ? 2 : 1;
+      let novo = ref;
+      for (let k = 0; k < passos; k++) novo += degrau(ex.equip, novo);
+      const porque = passos > 1 ? 'Passou ' + folga + unid + ' do topo com ' + fmt(ref) + ' kg: subir dois degraus, para ' : 'Bateu ' + ex.max + unid + ' com ' + fmt(ref) + ' kg: subir para ';
+      return { acao: 'subir', kg: novo, texto: porque + fmt(novo) + ' kg.' + obs };
+    }
+    return { acao: 'manter', texto: 'Manter ' + fmt(ref) + ' kg e buscar ' + ex.max + unid + (naRef.length < f.length ? ' em todas as séries com essa carga.' : ' em todas.') + obs };
   }
 
   function textoSeries(ex, series) {
@@ -218,28 +262,60 @@
   };
   const maxKg = (r) => r ? Math.max.apply(null, r.series.filter((s) => s.feito).map((s) => num(s.kg) || 0).concat([0])) : 0;
   const volume = (s) => Object.values(s.ex).reduce((t, r) => t + r.series.filter((x) => x.feito).reduce((a, x) => a + (num(x.kg) || 0) * (num(x.reps) || 0), 0), 0);
-  /* ---------- calorias (fórmula do nutricionista: carga × reps ÷ 40) ----------
-     Ajustes: halter conta os dois halteres (exceto os feitos com um só); "cada perna/lado" conta os dois lados;
-     peso do corpo (equip 'corpo'), tempo, distância e check ficam fora (decisão do Calebe, 03/12/2026). */
+  /* ---------- calorias (revisado em 09/12/2026) ----------
+     kcal = (MET − 1) × peso × horas: MET líquido, sem contar o que o corpo gasta parado.
+     Musculação: MET 3,5 a 5 (Compendium of Physical Activities); cardio pelo tipo anotado no plano.
+     O tempo é o do treino; acima de 150 min (cronômetro esquecido) vale a soma de séries + descansos + cardio.
+     O "índice do nutricionista" (carga × reps ÷ 40, adotado em 03/12/2026) continua calculado, à parte.
+     Halter conta os dois (exceto os feitos com um só); "cada perna/lado" conta os dois lados; peso do corpo fica fora. */
   const UM_HALTER = new Set(['seg-triceps-frances', 'sab-stiff-uni']);
-  function calorias(s) {
-    const d = diaPorId(s.dia);
-    if (!d || d.patrulha) return null;
+  const TETO_MIN = 150;
+  function indiceNutri(s) {
     let total = 0;
-    exDe(s).forEach((ex) => {
-      const r = s.ex[ex.id];
+    exDe(s).forEach((ex0) => {
+      const r = s.ex[ex0.id], ex = exEf(ex0, r);
       if (ex.tipo !== 'carga' || ex.equip === 'corpo' || !r) return;
-      const lados = ex.lados ? ex.lados : (/\bcada (perna|lado|braço)\b/i.test(ex.nome) ? 2 : 1);
+      const lados = ex.lados ? ex.lados : (/cada (perna|lado|braço)/i.test(ex.nome) ? 2 : 1);
       r.series.filter((x) => x.feito).forEach((x) => {
         const reps = num(x.reps) || 0;
         if (!reps) return;
         let kg = num(x.kg) || 0;
-        if (ex.equip === 'halter' && !ex.umHalter && !UM_HALTER.has(ex.id)) kg *= 2;
+        if (ex.equip === 'halter' && !ex.umHalter && !UM_HALTER.has(ex0.id)) kg *= 2;
         total += kg * reps * lados;
       });
     });
-    return { kcal: Math.round(total / 40) };
+    return Math.round(total / 40);
   }
+  function pesoEm(data) {
+    const l = E.checkins.filter((c) => c.peso != null && c.data <= data);
+    const c = l.length ? l[l.length - 1] : E.checkins.find((x) => x.peso != null);
+    return c ? num(c.peso) : 85;
+  }
+  const metCardio = (como) => /corrida/i.test(como) ? 9 : /escada/i.test(como) ? 8.8 : /inclinada/i.test(como) ? (/leve/i.test(como) ? 4.5 : 6) : 5;
+  function calorias(s) {
+    const d = diaPorId(s.dia);
+    if (!d || d.patrulha) return null;
+    const plCardio = (s.foto && s.foto.cardio) || d.cardio;
+    let cardioMin = 0, cardioKcalH = 0;
+    ['inicio', 'fim'].forEach((q) => {
+      const r = s.cardio && s.cardio[q];
+      if (!r || !r.feito) return;
+      const m = num(r.min) || (plCardio && plCardio[q] ? plCardio[q].min : 0) || 0;
+      cardioMin += m; cardioKcalH += m * (metCardio(plCardio && plCardio[q] ? plCardio[q].como : '') - 1);
+    });
+    let seriesMin = 0;
+    exDe(s).forEach((ex) => { const r = s.ex[ex.id]; if (r) seriesMin += r.series.filter((x) => x.feito).length * ((ex.descanso || 60) + 45) / 60; });
+    const fim = s.fim || (s === SESS ? Date.now() : null);
+    let total = s.inicio && fim ? (fim - s.inicio) / 60000 : null, estimado = false;
+    if (total === null || total > TETO_MIN || total < cardioMin) { total = seriesMin + cardioMin; estimado = true; }
+    const muscMin = Math.max(0, total - cardioMin);
+    if (!muscMin && !cardioMin) return null;
+    const kg = pesoEm(s.data);
+    const baixo = (muscMin * (3.5 - 1) + cardioKcalH) / 60 * kg;
+    const alto = (muscMin * (5 - 1) + cardioKcalH) / 60 * kg;
+    return { kcal: Math.round((baixo + alto) / 2), min: Math.round(baixo), max: Math.round(alto), minutos: Math.round(total), estimado, indice: indiceNutri(s) };
+  }
+  const kcalTxt = (c) => c ? '≈ ' + fmtMil(c.min) + '–' + fmtMil(c.max) : '–';
   function contagem(sess) {
     const d = diaPorId(sess.dia);
     let tot = 0, feitas = 0;
@@ -576,7 +652,7 @@
   }
   function passoNome(d, p) {
     if (p.tipo === 'cardio') return 'Cardio · ' + (p.qual === 'inicio' ? 'começo' : 'fim');
-    if (p.tipo === 'ex') return p.ex.nome;
+    if (p.tipo === 'ex') return SESS ? exEf(p.ex, SESS.ex[p.ex.id]).nome : p.ex.nome;
     if (p.tipo === 'canela') return 'Canela';
     return 'Fechar o treino';
   }
@@ -647,12 +723,14 @@
     '<div class="tr-step"><button data-step="' + id + '" data-d="-1" aria-label="Diminuir ' + rot + '">−</button><button data-step="' + id + '" data-d="1" aria-label="Aumentar ' + rot + '">+</button></div></div>';
 
   function focoExercicio(d, passos, p) {
-    const ex = p.ex, r = reg(SESS, ex), antS = anteriorEx(ex.id, SESS);
+    const ex0 = p.ex, r = reg(SESS, ex0), ex = exEf(ex0, r), antS = anteriorEx(ex0.id, SESS);
     if (PASSO.i == null || PASSO.i >= ex.series) { const a = r.series.slice(0, ex.series).findIndex((x) => !x.feito); PASSO.i = a >= 0 ? a : ex.series - 1; }
     const i = PASSO.i, s = r.series[i];
-    const nEx = d.exercicios.indexOf(ex) + 1;
+    const nEx = d.exercicios.indexOf(ex0) + 1;
     let h = '<div class="eb">Exercício ' + pad(nEx) + '/' + pad(d.exercicios.length) + (ex.principal ? ' · principal' : '') + '</div>' +
-      '<div class="tr-nome">' + esc(ex.nome) + '</div>';
+      '<div class="tr-nome">' + esc(ex.nome) + '</div>' +
+      (ex.tipo !== 'check' ? '<div class="tr-troca">' + (ex.orig ? '<span class="muted">no lugar de ' + esc(ex.orig) + '</span> · ' : '') +
+        '<button class="link" id="tr-trocar">' + (ex.orig ? 'trocar de novo' : 'trocar máquina') + '</button></div>' : '');
     if (ex.tipo === 'check') {
       return h + '<div class="tr-dica">' + esc(prescricao(ex)) + '</div>' + proximoTexto(d, passos) +
         '<div class="tr-acao"><button class="btn" id="tr-ok">' + (s.feito ? 'Feito ✓ · desmarcar' : 'Marcar como feito <span aria-hidden="true">✓</span>') + '</button></div>';
@@ -661,7 +739,7 @@
       '<button data-serie="' + j + '" class="' + (j === i ? 'atual ' : '') + (x.feito ? 'ok' : '') + '">' + (x.feito ? esc(textoSeries(ex, [x])) + ' ✓' : 'Série ' + (j + 1)) + '</button>').join('') + '</div>';
     // proposta: o que já foi anotado; senão a série anterior de hoje, a última vez ou a sugestão de subir
     const ph = placeholders(ex, i, antS);
-    const sg = antS ? sugestao(ex, antS.ex[ex.id].series) : null;
+    const sg = antS ? sugestao(ex, antS.ex[ex0.id].series) : null;
     const kgHoje = r.series.slice(0, i).some((x) => num(x.kg) !== null);
     let kgP = ph.kg;
     if (!kgHoje && sg && sg.acao === 'subir' && sg.kg) kgP = sg.kg;
@@ -673,9 +751,9 @@
         campoNum('v-reps', ex.tipo === 'distancia' ? 'metros' : 'reps', num(s.reps), ph.reps, 'numeric') + '</div>';
     }
     let dica = 'Alvo ' + ex.series + ' × ' + faixa + (ex.tipo === 'tempo' ? ' s' : ex.tipo === 'distancia' ? ' m' : '');
-    if (antS) dica += ' · última vez ' + esc(textoSeries(ex, antS.ex[ex.id].series));
+    if (antS) dica += ' · última vez ' + esc(textoSeries(ex, antS.ex[ex0.id].series));
     if (sg) dica += '<br><b class="' + (sg.acao === 'subir' ? 'sobe' : '') + '">' + (sg.acao === 'subir' ? '▲ ' : '') + esc(sg.texto) + '</b>';
-    else if (!antS) dica += '<br>Primeira vez: hoje você define a carga.';
+    else if (!antS) dica += '<br>' + (ex.orig ? 'Primeira vez nesta máquina: hoje você define a carga.' : 'Primeira vez: hoje você define a carga.');
     return h + '<div class="tr-dica">' + dica + '</div>' + proximoTexto(d, passos) +
       '<div class="tr-acao"><button class="btn" id="tr-ok">' + (s.feito ? 'Atualizar série' : 'Feito <span aria-hidden="true">✓</span>') + '</button>' +
       (s.feito ? '<button class="desfazer" id="tr-desfazer">desmarcar esta série</button>' : '') + '</div>';
@@ -708,7 +786,7 @@
     const dur = SESS.inicio ? Math.round(((SESS.fim || Date.now()) - SESS.inicio) / 60000) : null;
     return '<div class="eb">' + (SESS.fim ? 'Treino encerrado' : 'Último passo') + '</div><div class="tr-nome">Fechar o treino</div>' +
       '<div class="tr-fim"><div class="grade">' + st(c.feitas + '/' + c.tot, 'séries') + st(dur != null ? dur + ' min' : '–', 'tempo') +
-      st(cal ? fmtMil(cal.kcal) : '–', 'kcal estimadas') + st(fmtMil(volume(SESS)), 'kg movidos') + '</div></div>' +
+      st(kcalTxt(cal), 'kcal estimadas') + st(fmtMil(volume(SESS)), 'kg movidos') + '</div></div>' +
       '<label class="rot">Observações (dor, energia, troca de exercício)</label><textarea class="inp" id="notas">' + esc(SESS.notas) + '</textarea>' +
       '<div class="tr-acao"><button class="btn" id="encerrar">' + (SESS.fim ? 'Salvar alterações' : 'Encerrar treino') + '</button></div>';
   }
@@ -741,7 +819,7 @@
         const el = $('#' + stp.dataset.step), dir = +stp.dataset.d;
         let v = num(el.value); if (v === null) v = num(el.placeholder); if (v === null) v = 0;
         let passo = 1;
-        if (el.id === 'v-kg') passo = degrau(p.ex && p.ex.equip, dir > 0 ? v : Math.max(0, v - 0.01));
+        if (el.id === 'v-kg') passo = degrau(p.ex && exEf(p.ex, SESS.ex[p.ex.id]).equip, dir > 0 ? v : Math.max(0, v - 0.01));
         if (el.id === 'v-reps' && p.ex && (p.ex.tipo === 'tempo' || p.ex.tipo === 'distancia')) passo = 5;
         if (el.id === 'v-vel') passo = 0.5;
         el.value = fmt(Math.max(0, Math.round((v + dir * passo) * 100) / 100));
@@ -752,6 +830,7 @@
       const cn = t.closest('[data-canela]');
       if (cn) { SESS.canela = +cn.dataset.canela; persistir(SESS); redesenha(); return; }
       if (t.closest('#tr-menu')) { menuTreino(d, passos, p); return; }
+      if (t.closest('#tr-trocar')) { trocarMaquina(p.ex, redesenha); return; }
       if (t.closest('#tr-seguir')) { avancar(); return; }
       if (t.closest('#tr-cron')) {
         const c = d.cardio[p.qual];
@@ -784,10 +863,48 @@
       persistir(SESS);
       if (ja) { aviso('Série atualizada.'); redesenha(); return; }
       const prox = r.series.slice(0, ex.series).findIndex((x) => !x.feito);
-      if (ex.descanso) iniciarTimer(ex.descanso, ex.nome + ' · série ' + (i + 1) + '/' + ex.series + (prox < 0 ? ' · próximo exercício' : ''));
+      if (ex.descanso) iniciarTimer(ex.descanso, exEf(ex, r).nome + ' · série ' + (i + 1) + '/' + ex.series + (prox < 0 ? ' · próximo exercício' : ''));
       if (prox >= 0) { PASSO.i = prox; redesenha(); } else avancar();
       if (d.exercicios.every((x) => seriesFeitas(x) >= x.series)) aviso('Todas as séries feitas.' + (d.cardio && !SESS.cardio.fim.feito ? ' Falta o cardio do fim.' : ''));
     };
+  }
+
+  function trocarMaquina(ex, depois) {
+    const r = reg(SESS, ex), atual = varId(r), alts = altsDe(ex);
+    const fixa = E.meta.trocas && E.meta.trocas[ex.id];
+    const feitas = r.series.filter((x) => x.feito).length;
+    const op = (id, nome, nota) => '<button data-var="' + esc(id) + '" class="' + ((id || '') === (atual || '') ? 'sel' : '') + '">' + esc(nome) + (nota ? ' <span class="muted">· ' + esc(nota) + '</span>' : '') + '</button>';
+    let lista = op('', ex.nome, 'original do plano');
+    alts.forEach((a) => { lista += op(a.id, a.nome); });
+    if (atual && !alts.some((a) => a.id === atual)) lista += op(atual, r.var.nome, 'sua');
+    modal('Trocar máquina', '<div class="alfred">Máquina ocupada ou que não existe aqui? Escolha a troca. A carga e o histórico passam a ser os dessa máquina.' +
+      (feitas ? ' As ' + feitas + ' séries já feitas hoje ficam com a escolha nova.' : '') + '</div>' +
+      '<div class="menu-l troca-l">' + lista + '</div>' +
+      '<label class="rot">Outra (digite o nome)</label><input class="inp" id="tr-outra" placeholder="Ex.: Supino articulado">' +
+      '<label class="chk"><input type="checkbox" id="tr-sempre"' + (fixa ? ' checked' : '') + '> Usar sempre nesta academia</label>',
+      [{ rot: 'Cancelar', cls: 'sec' }]);
+    const aplicarVar = (v) => {
+      if (v) r.var = v; else delete r.var;
+      E.meta.trocas = E.meta.trocas || {};
+      if ($('#tr-sempre').checked) { if (v) E.meta.trocas[ex.id] = clone(v); else delete E.meta.trocas[ex.id]; }
+      else if (fixa && varId({ var: fixa }) === varId(r)) delete E.meta.trocas[ex.id];
+      fecharModal(); persistir(SESS); depois();
+      aviso(v ? 'Trocado: ' + v.nome + '.' : 'Voltou para ' + ex.nome + '.');
+    };
+    $('#modal .caixa').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-var]'); if (!b) return;
+      const id = b.dataset.var;
+      if (!id) return aplicarVar(null);
+      const a = alts.find((x) => x.id === id) || (atual === id ? r.var : null);
+      aplicarVar({ id: a.id, nome: a.nome, equip: a.equip });
+    });
+    $('#tr-outra').addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter') return;
+      const nome = ev.target.value.trim(); if (!nome) return;
+      aplicarVar({ id: ex.id + '~' + slug(nome), nome, equip: ex.equip });
+    });
+    $('#tr-outra').insertAdjacentHTML('afterend', '<button class="btn sec peq" id="tr-outra-ok" style="margin-top:8px">Usar esta</button>');
+    $('#tr-outra-ok').onclick = () => { const nome = $('#tr-outra').value.trim(); if (nome) aplicarVar({ id: ex.id + '~' + slug(nome), nome, equip: ex.equip }); else $('#tr-outra').focus(); };
   }
 
   function menuTreino(d, passos, p) {
@@ -905,14 +1022,15 @@
       stats = st(c.feitas + '/' + c.tot, 'séries') + st(dur != null ? dur : '–', 'minutos') +
         st(fmtMil(vol), 'kg movidos') + st(delta === null ? '–' : (delta > 0 ? '+' : '') + delta + '%', 'vs. treino anterior');
       const cal = calorias(s);
-      if (cal) stats = '<div class="stat kcal"><div class="v">' + fmtMil(cal.kcal) + ' kcal</div><div class="l">estimativa · carga × reps ÷ 40</div></div>' + stats;
+      if (cal) stats = '<div class="stat kcal"><div class="v">' + kcalTxt(cal) + ' kcal</div><div class="l">estimativa por tempo e intensidade' + (cal.estimado ? ' · tempo estimado (' + cal.minutos + ' min)' : '') + ' · índice do nutricionista ' + fmtMil(cal.indice) + '</div></div>' + stats;
       const recs = exDe(s).filter((ex) => {
         const atual = maxKg(s.ex[ex.id]); if (!atual) return false;
-        const ants = E.sessoes.filter((o) => o !== s && o.ex[ex.id] && (o.data < s.data || (o.data === s.data && (o.inicio || 0) < (s.inicio || 0))));
+        const ch = chaveDe(ex, s.ex[ex.id]);
+        const ants = E.sessoes.filter((o) => o !== s && regDe(o, ch) && (o.data < s.data || (o.data === s.data && (o.inicio || 0) < (s.inicio || 0))));
         if (!ants.length) return false;
-        return atual > Math.max.apply(null, ants.map((o) => maxKg(o.ex[ex.id])));
+        return atual > Math.max.apply(null, ants.map((o) => maxKg(regDe(o, ch))));
       });
-      if (recs.length) extra += '<h2>Recordes de carga</h2>' + recs.map((ex) => '<div class="rl"><span>' + esc(ex.nome) + '</span><span><b>' + fmt(maxKg(s.ex[ex.id])) + ' kg</b></span></div>').join('');
+      if (recs.length) extra += '<h2>Recordes de carga</h2>' + recs.map((ex) => '<div class="rl"><span>' + esc((exEf(ex, s.ex[ex.id]).orig ? exEf(ex, s.ex[ex.id]).nome + ' (no lugar de ' + ex.nome + ')' : ex.nome)) + '</span><span><b>' + fmt(maxKg(s.ex[ex.id])) + ' kg</b></span></div>').join('');
     }
     app.innerHTML = '<div class="eb">Treino concluído · ' + SIG[deIso(s.data).getDay()] + ' ' + br(s.data) + '</div>' +
       '<h1 style="margin-top:8px">' + esc(focoDe(s)) + '</h1><div class="alfred" style="margin-top:12px">' + esc(sorteia(FALAS_FIM)) + '</div>' +
@@ -930,7 +1048,10 @@
   }
   function telaHistorico() {
     const ss = E.sessoes.filter(temAtividade).slice().sort(ordemSessao).reverse();
-    const opcoes = todosExercicios().map((o) => '<option value="' + o.ex.id + '">' + SIG[o.d.dia] + ' · ' + esc(o.ex.nome) + '</option>').join('');
+    const trocas = {};
+    E.sessoes.forEach((s) => Object.keys(s.ex).forEach((id) => { const r = s.ex[id]; if (r.var && r.series.some((x) => x.feito)) trocas[r.var.id] = r.var.nome; }));
+    const opcoes = todosExercicios().map((o) => '<option value="' + o.ex.id + '">' + SIG[o.d.dia] + ' · ' + esc(o.ex.nome) + '</option>' +
+      Object.keys(trocas).filter((k) => k.split('~')[0] === o.ex.id).map((k) => '<option value="' + esc(k) + '">' + SIG[o.d.dia] + ' · ' + esc(trocas[k]) + ' (troca)</option>').join('')).join('');
     let lista = ss.map((s) => {
       const d = diaPorId(s.dia);
       let info;
@@ -959,7 +1080,7 @@
     } else {
       h += '<table class="tabela" style="margin-top:14px"><tr><th>Exercício</th><th>Séries</th></tr>';
       if (d.cardio) h += '<tr><td>Cardio começo</td><td>' + textoCardio(s.cardio.inicio) + '</td></tr>';
-      exDe(s).forEach((ex) => { h += '<tr><td>' + esc(ex.nome) + '</td><td>' + (esc(textoSeries(ex, s.ex[ex.id] && s.ex[ex.id].series)) || '–') + '</td></tr>'; });
+      exDe(s).forEach((ex) => { h += '<tr><td>' + esc((exEf(ex, s.ex[ex.id]).orig ? exEf(ex, s.ex[ex.id]).nome + ' (no lugar de ' + ex.nome + ')' : ex.nome)) + '</td><td>' + (esc(textoSeries(ex, s.ex[ex.id] && s.ex[ex.id].series)) || '–') + '</td></tr>'; });
       if (d.cardio) h += '<tr><td>Cardio fim</td><td>' + textoCardio(s.cardio.fim) + '</td></tr>';
       if (s.canela != null) h += '<tr><td>Canela</td><td>' + s.canela + '/10</td></tr>';
       h += '</table>';
@@ -976,11 +1097,12 @@
   const textoCardio = (r) => r && r.feito ? (r.min != null ? fmt(r.min) + ' min' : 'feito') + (r.vel != null ? ' a ' + fmt(r.vel) + ' km/h' : '') : '–';
 
   function telaEvolucao(exId) {
-    const o = todosExercicios().find((x) => x.ex.id === exId);
+    const o = todosExercicios().find((x) => x.ex.id === exId.split('~')[0]);
     if (!o) return ir('historico');
-    const ex = o.ex;
-    const ss = E.sessoes.filter((s) => s.ex[exId] && s.ex[exId].series.some((x) => x.feito)).sort(ordemSessao);
-    const val = (s) => ex.tipo === 'tempo' ? Math.max.apply(null, s.ex[exId].series.filter((x) => x.feito).map((x) => num(x.reps) || 0)) : maxKg(s.ex[exId]);
+    const ss = E.sessoes.filter((s) => regDe(s, exId) && regDe(s, exId).series.some((x) => x.feito)).sort(ordemSessao);
+    const ex = ss.length ? exEf(o.ex, regDe(ss[0], exId)) : o.ex;
+    const R = (s) => regDe(s, exId);
+    const val = (s) => ex.tipo === 'tempo' ? Math.max.apply(null, R(s).series.filter((x) => x.feito).map((x) => num(x.reps) || 0)) : maxKg(R(s));
     const unid = ex.tipo === 'tempo' ? 's' : 'kg';
     const pts = ss.map((s) => ({ d: s.data, v: val(s) }));
     let topo = '';
@@ -988,7 +1110,7 @@
       const a = pts[0].v, b = pts[pts.length - 1].v, p = a ? Math.round(100 * (b - a) / a) : 0;
       topo = '<div class="evo-v">' + fmt(b) + ' ' + unid + (pts.length > 1 ? '<em class="' + (p < 0 ? 'neg' : '') + '">' + (p >= 0 ? '▲ +' : '▼ ') + p + '% desde ' + br(pts[0].d) + '</em>' : '') + '</div>';
     }
-    const linhas = ss.slice().reverse().map((s) => '<tr><td>' + br(s.data) + '</td><td>' + esc(textoSeries(ex, s.ex[exId].series)) + '</td></tr>').join('');
+    const linhas = ss.slice().reverse().map((s) => '<tr><td>' + br(s.data) + '</td><td>' + esc(textoSeries(ex, R(s).series)) + '</td></tr>').join('');
     app.innerHTML = '<div class="eb">' + SIG[o.d.dia] + ' · ' + esc(tit(o.d)) + '</div><h1 style="margin-top:8px">' + esc(ex.nome) + '</h1>' +
       '<div class="alfred" style="margin-top:12px">' + prescricao(ex) + ' · ' + (ex.tipo === 'tempo' ? 'maior tempo' : 'maior carga') + ' por treino</div>' +
       '<div class="hud cartao" style="padding:18px">' + topo + linha(pts, unid) + '</div>' +
@@ -1017,7 +1139,7 @@
     if (canelas.length) L.push('Canela (dor 0–10): ' + canelas.map((s) => SIG[deIso(s.data).getDay()] + ' ' + s.canela).join(' · '));
 
     const subir = [];
-    let kcalSemana = 0;
+    let kcalSemana = 0, indiceSemana = 0;
     ss.forEach((s) => {
       const d = diaPorId(s.dia);
       const wd = deIso(s.data).getDay();
@@ -1031,17 +1153,18 @@
           (pace ? ' · ritmo ' + Math.floor(pace) + ':' + pad(Math.round((pace % 1) * 60)) + ' min/km' : ''));
       } else {
         const cal = calorias(s);
-        if (cal) { kcalSemana += cal.kcal; L.push('Calorias (carga × reps ÷ 40): ' + cal.kcal + ' kcal'); }
+        if (cal) { kcalSemana += cal.kcal; indiceSemana += cal.indice; L.push('Calorias: ' + kcalTxt(cal) + ' kcal' + (cal.estimado ? ' (tempo estimado: ' + cal.minutos + ' min; o cronômetro passou de ' + TETO_MIN + ' min ou não foi encerrado)' : '') + ' · índice do nutricionista: ' + cal.indice); }
         if (d.cardio) L.push('Cardio: começo ' + textoCardio(s.cardio.inicio) + ' (' + d.cardio.inicio.como + ') · fim ' + textoCardio(s.cardio.fim) + ' (' + d.cardio.fim.como + ')');
-        exDe(s).forEach((ex) => {
-          const r = s.ex[ex.id];
+        exDe(s).forEach((ex0) => {
+          const r = s.ex[ex0.id], ex = exEf(ex0, r);
+          const nomeL = ex.orig ? ex.nome + ' (no lugar de ' + ex.orig + ')' : ex.nome;
           const feito = textoSeries(ex, r && r.series);
-          if (ex.tipo === 'check') { L.push('- ' + ex.nome + ': ' + (feito ? 'feito' : 'não feito')); return; }
-          if (!feito) { L.push('- ' + ex.nome + ' [' + prescricao(ex).split(' · ')[0] + ']: não feito'); return; }
-          const ant = anteriorEx(ex.id, s);
+          if (ex.tipo === 'check') { L.push('- ' + nomeL + ': ' + (feito ? 'feito' : 'não feito')); return; }
+          if (!feito) { L.push('- ' + nomeL + ' [' + prescricao(ex).split(' · ')[0] + ']: não feito'); return; }
+          const ant = anteriorEx(ex0.id, s);
           const sg = sugestao(ex, r.series);
-          let linha = '- ' + ex.nome + ' [' + prescricao(ex).split(' · ')[0] + ']: ' + feito;
-          if (ant) linha += ' (antes, ' + br(ant.data) + ': ' + textoSeries(ex, ant.ex[ex.id].series) + ')';
+          let linha = '- ' + nomeL + ' [' + prescricao(ex).split(' · ')[0] + ']: ' + feito;
+          if (ant) linha += ' (antes, ' + br(ant.data) + ': ' + textoSeries(ex, ant.ex[ex0.id].series) + ')';
           if (sg) linha += ' → ' + sg.texto;
           L.push(linha);
           if (sg && sg.acao === 'subir') subir.push(ex.nome + ': ' + sg.texto);
@@ -1050,12 +1173,12 @@
       if (s.notas) L.push('Obs.: ' + s.notas.replace(/\s+/g, ' ').trim());
     });
     if (!ss.length) L.push('', 'Nenhum treino registrado nesta semana.');
-    if (kcalSemana) L.push('', 'CALORIAS NA MUSCULAÇÃO DA SEMANA: ' + kcalSemana + ' kcal (estimativa carga × reps ÷ 40)');
+    if (kcalSemana) L.push('', 'CALORIAS DOS TREINOS DA SEMANA: cerca de ' + fmtMil(kcalSemana) + ' kcal (estimativa: MET líquido × peso × tempo; musculação MET 3,5–5, cardio pelo tipo)', 'Índice do nutricionista na semana (carga × reps ÷ 40): ' + fmtMil(indiceSemana));
     L.push('');
     L.push('PRONTOS PARA SUBIR CARGA (' + subir.length + '):');
     L.push(subir.length ? subir.map((x) => '• ' + x).join('\n') : '• nenhum nesta semana');
     L.push('');
-    L.push('Regra usada: só sobe quando bate o topo da faixa em todas as séries; degrau conservador (barra +2,5 kg, halter +2 kg, máquina/polia +1 pino).');
+    L.push('Regra usada: referência = a maior carga em que você bateu o piso da faixa (séries mais leves contam como aquecimento). Sobe quando todas as séries com essa carga batem o topo; 2+ reps acima do topo = dois degraus (barra +2,5 kg, halter +2 kg, máquina/polia +1 pino).');
     L.push('O resultado fala.');
     return L.join('\n');
   }
@@ -1305,7 +1428,7 @@
   const kgsFeitos = (r) => r ? r.series.filter((x) => x.feito && num(x.kg) > 0).map((x) => ({ kg: num(x.kg), reps: num(x.reps) || 0 })) : [];
   function catalogoEx(todas) {
     const m = new Map();
-    todas.forEach((s) => exDe(s).forEach((ex) => m.set(ex.id, ex)));
+    todas.forEach((s) => exDe(s).forEach((ex) => { m.set(ex.id, ex); const r = s.ex[ex.id]; if (varId(r)) m.set(varId(r), exEf(ex, r)); }));
     E.plano.dias.forEach((d) => d.exercicios.forEach((ex) => m.set(ex.id, ex)));   // nome atual do plano prevalece
     return m;
   }
@@ -1316,7 +1439,7 @@
       let antes = 0, repsAntes = 0, agora = 0, repsAgora = 0, quando = null;
       todas.forEach((s) => {
         if (s.data > fimI) return;
-        kgsFeitos(s.ex[id]).forEach((x) => {
+        kgsFeitos(regDe(s, id)).forEach((x) => {
           if (s.data < iniI) { if (x.kg > antes) { antes = x.kg; repsAntes = x.reps; } else if (x.kg === antes) repsAntes = Math.max(repsAntes, x.reps); }
           else if (x.kg > agora || (x.kg === agora && x.reps > repsAgora)) { agora = x.kg; repsAgora = x.reps; quando = s.data; }
         });
@@ -1332,10 +1455,10 @@
     const out = [];
     E.plano.dias.forEach((d) => d.exercicios.forEach((ex) => {
       if (ex.tipo !== 'carga' || ex.equip === 'corpo') return;
-      const l = todas.filter((s) => kgsFeitos(s.ex[ex.id]).length);
+      const l = todas.filter((s) => kgsFeitos(regDe(s, ex.id)).length);
       if (l.length < 3 || l[l.length - 1].data < lim28) return;          // pouco histórico ou não treina mais
       let mx = 0, desde = null;
-      l.forEach((s) => { const k = Math.max(...kgsFeitos(s.ex[ex.id]).map((x) => x.kg)); if (k > mx) { mx = k; desde = s.data; } });
+      l.forEach((s) => { const k = Math.max(...kgsFeitos(regDe(s, ex.id)).map((x) => x.kg)); if (k > mx) { mx = k; desde = s.data; } });
       if (desde < lim21) out.push({ ex, kg: mx, sem: Math.floor((hoje - deIso(desde)) / 6048e5) });
     }));
     return out.sort((a, b) => b.sem - a.sem);
@@ -1395,7 +1518,7 @@
     const comCarga = [];
     cat.forEach((ex, id) => {
       if (ex.tipo !== 'carga') return;
-      const pts = ss.filter((s) => kgsFeitos(s.ex[id]).length).map((s) => ({ d: s.data, v: Math.max(...kgsFeitos(s.ex[id]).map((x) => x.kg)), s }));
+      const pts = ss.filter((s) => kgsFeitos(regDe(s, id)).length).map((s) => ({ d: s.data, v: Math.max(...kgsFeitos(regDe(s, id)).map((x) => x.kg)), s }));
       if (pts.length) comCarga.push({ ex, id, pts });
     });
     comCarga.sort((a, b) => (b.ex.principal ? 1 : 0) - (a.ex.principal ? 1 : 0) || b.pts.length - a.pts.length);
@@ -1405,10 +1528,10 @@
       EVO_EX = evo.id;
       const a = evo.pts[0].v, b = evo.pts[evo.pts.length - 1].v, mx = Math.max(...evo.pts.map((p) => p.v));
       const quandoMx = evo.pts.find((p) => p.v === mx).d;
-      const ult = evo.pts[evo.pts.length - 1].s, sg = sugestao(evo.ex, ult.ex[evo.id] && ult.ex[evo.id].series);
+      const ult = evo.pts[evo.pts.length - 1].s, sg = sugestao(evo.ex, regDe(ult, evo.id) && regDe(ult, evo.id).series);
       const diaDe = {}; E.plano.dias.forEach((d) => d.exercicios.forEach((ex) => { diaDe[ex.id] = SIG[d.dia]; }));
       const repet = {}; comCarga.forEach((c) => { repet[c.ex.nome] = (repet[c.ex.nome] || 0) + 1; });
-      const rotEx = (c) => c.ex.nome + (repet[c.ex.nome] > 1 && diaDe[c.id] ? ' · ' + diaDe[c.id] : '');
+      const rotEx = (c) => c.ex.nome + (repet[c.ex.nome] > 1 && diaDe[c.id.split('~')[0]] ? ' · ' + diaDe[c.id.split('~')[0]] : '');
       const lista = comCarga.slice().sort((x, y2) => rotEx(x).localeCompare(rotEx(y2), 'pt'))
         .map((c) => '<option value="' + esc(c.id) + '"' + (c.id === evo.id ? ' selected' : '') + '>' + esc(rotEx(c)) + '</option>').join('');
       cartaoEvo = '<div class="cartao"><div class="cab"><h3>Evolução de carga</h3><select class="inp" id="pn-ex">' + lista + '</select></div>' +

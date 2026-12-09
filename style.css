@@ -368,3 +368,13 @@ body.tela-login .timer{display:none!important}
   .btn:hover{filter:brightness(1.08)}
   .btn.sec:hover,.chips button:hover,.semana button:hover,.in-dias button:hover,.item:hover,.lista-passos button:hover{border-color:var(--amber-esc);background-color:rgba(245,165,36,.04)}
 }
+
+/* troca de máquina (09/12/2026) */
+.tr-troca{margin-top:6px;font-size:13px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px}
+.tr-troca .link{display:inline;margin:0;padding:6px 0;font-size:13px}
+.troca-l{max-height:46vh;overflow:auto;margin-bottom:8px}
+.troca-l button{gap:6px}
+.troca-l button.sel{color:var(--amber);box-shadow:inset 2px 0 0 var(--amber);padding-left:10px}
+.troca-l .muted{font-size:13px}
+.chk{display:flex;gap:10px;align-items:center;margin-top:14px;font-size:14px;min-height:44px}
+.chk input{width:20px;height:20px;accent-color:var(--amber)}
