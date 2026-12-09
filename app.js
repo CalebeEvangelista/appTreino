@@ -1686,32 +1686,51 @@
   };
 
   /* ---------- login ---------- */
-  function telaLogin(msg) {
+  let nomeNovaConta = '';   // nome digitado no cadastro, gravado em meta.nome quando a conta nova abre
+  function telaLogin(msg, modo) {
+    const criar = modo === 'criar';
     document.body.classList.add('tela-login');
     $('#voltar').hidden = true; $('#topo-dir').textContent = '';
-    const lembrado = localStorage.getItem('bruce-ultimo-email') || '';
+    const lembrado = criar ? '' : (localStorage.getItem('bruce-ultimo-email') || '');
     app.innerHTML =
       '<div class="login">' +
       '<div class="login-marca"><span class="marca-q"><i></i><i></i><i></i><i></i></span>RITMO</div><div class="login-sub">TREINO</div>' +
+      '<div class="login-abas" role="tablist">' +
+      '<button type="button" role="tab" id="l-aba-entrar" aria-selected="' + !criar + '"' + (criar ? '' : ' class="sel"') + '>Entrar</button>' +
+      '<button type="button" role="tab" id="l-aba-criar" aria-selected="' + criar + '"' + (criar ? ' class="sel"' : '') + '>Criar conta</button></div>' +
       '<form id="f-login" autocomplete="on">' +
-      '<label class="rot" for="l-email">E-mail</label><input class="inp" id="l-email" type="email" autocomplete="username" inputmode="email" value="' + esc(lembrado) + '" required>' +
-      '<label class="rot" for="l-senha">Senha</label><input class="inp" id="l-senha" type="password" autocomplete="current-password" required>' +
+      (criar ? '<label class="rot" for="l-nome">Seu nome</label><input class="inp" id="l-nome" maxlength="24" autocomplete="given-name" placeholder="Como quer ser chamado(a)" required>' : '') +
+      '<label class="rot" for="l-email">E-mail</label><input class="inp" id="l-email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" value="' + esc(lembrado) + '" required>' +
+      '<label class="rot" for="l-senha">Senha' + (criar ? ' (mínimo 6 caracteres)' : '') + '</label><input class="inp" id="l-senha" type="password" autocomplete="' + (criar ? 'new-password' : 'current-password') + '"' + (criar ? ' minlength="6"' : '') + ' required>' +
+      (criar ? '<label class="rot" for="l-senha2">Repita a senha</label><input class="inp" id="l-senha2" type="password" autocomplete="new-password" minlength="6" required>' : '') +
       '<label class="lembrar"><input type="checkbox" id="l-lembrar" checked> Manter conectado neste aparelho</label>' +
       '<div class="erro" id="l-erro"' + (msg ? '' : ' hidden') + '>' + esc(msg || '') + '</div>' +
-      '<button class="btn" id="l-entrar" type="submit">Entrar</button>' +
+      '<button class="btn" id="l-entrar" type="submit">' + (criar ? 'Criar conta' : 'Entrar') + '</button>' +
       '</form>' +
-      '<button class="link" id="l-esqueci">Esqueci a senha</button>' +
+      (criar ? '' : '<button class="link" id="l-esqueci">Esqueci a senha</button>') +
       '<div class="assin">O RESULTADO FALA.</div></div>';
     app.onclick = null; app.oninput = null; app.onchange = null;
     const erro = (t) => { const e = $('#l-erro'); e.textContent = t; e.hidden = !t; };
+    $('#l-aba-entrar').onclick = () => { if (criar) telaLogin('', 'entrar'); };
+    $('#l-aba-criar').onclick = () => { if (!criar) telaLogin('', 'criar'); };
     $('#f-login').onsubmit = async (ev) => {
       ev.preventDefault();
       const email = $('#l-email').value, senha = $('#l-senha').value;
-      const b = $('#l-entrar'); b.disabled = true; b.textContent = 'Entrando…'; erro('');
-      const falha = await window.Nuvem.entrar(email, senha, $('#l-lembrar').checked);
-      if (falha) { erro(falha); b.disabled = false; b.textContent = 'Entrar'; return; }
+      const rotulo = criar ? 'Criar conta' : 'Entrar';
+      if (criar) {
+        const nome = $('#l-nome').value.trim();
+        if (!nome) { erro('Escreva seu nome.'); return; }
+        if (senha.length < 6) { erro('A senha precisa de pelo menos 6 caracteres.'); return; }
+        if (senha !== $('#l-senha2').value) { erro('As duas senhas não são iguais.'); return; }
+        nomeNovaConta = nome.slice(0, 24);
+      }
+      const b = $('#l-entrar'); b.disabled = true; b.textContent = criar ? 'Criando…' : 'Entrando…'; erro('');
+      const falha = criar ? await window.Nuvem.criarConta(email, senha, $('#l-lembrar').checked)
+        : await window.Nuvem.entrar(email, senha, $('#l-lembrar').checked);
+      if (falha) { nomeNovaConta = ''; erro(falha); b.disabled = false; b.textContent = rotulo; return; }
       localStorage.setItem('bruce-ultimo-email', email.trim());
     };
+    if (criar) return;
     $('#l-esqueci').onclick = async () => {
       const email = $('#l-email').value;
       if (!email) { erro('Escreva seu e-mail acima e toque de novo em "Esqueci a senha".'); return; }
@@ -1737,6 +1756,8 @@
       if (!u) { window.Nuvem.desconectar(); UID = null; E.sessoes = []; E.checkins = []; telaLogin(); return; }
       if (UID === u.uid) return;
       carregarDoUsuario(u.uid);
+      if (nomeNovaConta && !E.meta.nome) { E.meta.nome = nomeNovaConta; salvarLocal(); }
+      nomeNovaConta = '';
       window.Nuvem.conectar(u.uid, { documentos, aplicar, aoMudarRemoto: aposMudancaRemota,
         aoStatus: () => { if (rotaAtual.v === 'backup') telaBackup(); } });
       rota();

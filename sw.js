@@ -1,6 +1,6 @@
 // Cache offline do Treino do Bruce. Suba a versão a cada atualização dos arquivos.
-const CACHE = 'ritmo-v7';
-const ARQUIVOS = ['./', 'index.html', 'style.css', 'data.js', 'vendor/firebase.js', 'config.js', 'nuvem.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'ritmo-v8';
+const ARQUIVOS = ['./', 'index.html', 'style.css', 'data.js', 'vendor/firebase.js', 'config.js', 'nuvem.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));

@@ -288,6 +288,9 @@ pre.rel{white-space:pre-wrap;background:var(--fundo);border:1px solid var(--line
 .login-marca .marca-q i{width:10px;height:10px}
 .login-sub{font-family:var(--cond);letter-spacing:.5em;font-size:13px;color:var(--amber);text-align:center;margin:6px 0 26px}
 .login .btn{margin-top:18px}
+.login-abas{display:grid;grid-template-columns:1fr 1fr;margin:0 0 18px;border:1px solid var(--line)}
+.login-abas button{min-height:46px;background:transparent;border:0;color:var(--muted);font-family:var(--cond);font-size:13px;letter-spacing:.18em;text-transform:uppercase;cursor:pointer}
+.login-abas button.sel{background:var(--card);color:var(--amber);box-shadow:inset 0 -2px 0 var(--amber)}
 .lembrar{display:flex;align-items:center;gap:10px;margin:16px 0 4px;font-size:15px;min-height:40px}
 .lembrar input{width:20px;height:20px;accent-color:var(--amber)}
 .erro{background:rgba(224,103,90,.12);border:1px solid var(--red);color:var(--text);padding:10px 12px;margin-top:12px;font-size:14px}

@@ -129,10 +129,14 @@
 
   function traduzir(e) {
     const c = (e && e.code) || '';
-    if (/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(c)) return 'E-mail ou senha incorretos.';
+    if (/invalid-email/.test(c)) return 'E-mail inválido. Confira o endereço.';
+    if (/invalid-credential|wrong-password|user-not-found|invalid-login/.test(c)) return 'E-mail ou senha incorretos.';
     if (/too-many-requests/.test(c)) return 'Muitas tentativas. Espere alguns minutos.';
     if (/network-request-failed/.test(c)) return 'Sem internet. O primeiro acesso precisa de conexão.';
     if (/user-disabled/.test(c)) return 'Esta conta foi desativada.';
+    if (/email-already-in-use/.test(c)) return 'Já existe uma conta com este e-mail. Use "Entrar".';
+    if (/weak-password/.test(c)) return 'Senha fraca. Use pelo menos 6 caracteres.';
+    if (/operation-not-allowed|admin-restricted-operation/.test(c)) return 'Cadastro fechado no momento. Peça ao Calebe para abrir.';
     return 'Não consegui entrar (' + (c || 'erro') + ').';
   }
 
@@ -149,6 +153,13 @@
       try {
         await FB.setPersistence(auth, lembrar ? FB.browserLocalPersistence : FB.browserSessionPersistence);
         await FB.signInWithEmailAndPassword(auth, email.trim(), senha);
+        return null;
+      } catch (e) { return traduzir(e); }
+    },
+    async criarConta(email, senha, lembrar) {
+      try {
+        await FB.setPersistence(auth, lembrar ? FB.browserLocalPersistence : FB.browserSessionPersistence);
+        await FB.createUserWithEmailAndPassword(auth, email.trim(), senha);
         return null;
       } catch (e) { return traduzir(e); }
     },
