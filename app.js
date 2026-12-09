@@ -495,6 +495,7 @@
     if (v === 'relatorio') return telaRelatorio(a);
     if (v === 'backup') return telaBackup();
     if (v === 'plano') return telaPlano(a);
+    if (v === 'colar') return telaColar();
     if (v === 'estatisticas' || v === 'painel') {
       try { return telaEstatisticas(); } catch (e) {
         console.error(e);
@@ -569,9 +570,9 @@
     const chips = dHoje.patrulha ? '<span>caminhada</span><span>corrida</span><span>trilha</span>'
       : '<span>' + dHoje.exercicios.length + ' exercícios</span><span>' + nSeries + ' séries</span>' + (min ? '<span>~' + min + ' min</span>' : '');
     const sub = dHoje.patrulha ? 'Ar livre, no seu ritmo.'
-      : dHoje.cardio ? 'Cardio de ' + dHoje.cardio.inicio.min + ' min no começo e ' + dHoje.cardio.fim.min + ' min no fim' : '';
+      : dHoje.cardio ? textoCardioDia(dHoje.cardio) : '';
 
-    const meta = E.meta.treinosSemana || E.plano.dias.length;
+    const meta = E.meta.treinosSemana || diasDeTreino();
     const estaSem = todas.filter((s) => s.data >= segI && s.data <= hojeI);
     const nSem = new Set(estaSem.map((s) => s.data)).size;
     const kcalSem = estaSem.reduce((t, s) => { prepararSessao(s); return t + (s.resumo.kcal || 0); }, 0);
@@ -633,12 +634,18 @@
      O treino vira uma sequência de passos: cardio do começo, cada exercício, cardio do fim, canela (dias de
      corrida) e o fechamento. A tela mostra um passo e uma série por vez; a lista completa fica ao lado no PC
      e no menu ⋯ no celular. Os dados gravados seguem no mesmo formato de antes. */
+  function textoCardioDia(c) {
+    const a = c.inicio.min > 0 ? c.inicio.min + ' min no começo' : '', b = c.fim.min > 0 ? c.fim.min + ' min no fim' : '';
+    return a || b ? 'Cardio de ' + [a, b].filter(Boolean).join(' e ') : '';
+  }
+  const diasDeTreino = () => E.plano.dias.filter((d) => !d.descanso).length;
   let PASSO = null; // { sess, dia, k: passo atual, i: série em foco }
   function passosDe(d) {
     const p = [];
-    if (d.cardio) p.push({ tipo: 'cardio', qual: 'inicio' });
+    // cardio com 0 min (plano colado em texto só com começo ou só com fim) não vira passo
+    if (d.cardio && d.cardio.inicio.min > 0) p.push({ tipo: 'cardio', qual: 'inicio' });
     d.exercicios.forEach((ex) => p.push({ tipo: 'ex', ex }));
-    if (d.cardio) p.push({ tipo: 'cardio', qual: 'fim' });
+    if (d.cardio && d.cardio.fim.min > 0) p.push({ tipo: 'cardio', qual: 'fim' });
     if (d.corrida) p.push({ tipo: 'canela' });
     p.push({ tipo: 'fim' });
     return p;
@@ -865,7 +872,7 @@
       const prox = r.series.slice(0, ex.series).findIndex((x) => !x.feito);
       if (ex.descanso) iniciarTimer(ex.descanso, exEf(ex, r).nome + ' · série ' + (i + 1) + '/' + ex.series + (prox < 0 ? ' · próximo exercício' : ''));
       if (prox >= 0) { PASSO.i = prox; redesenha(); } else avancar();
-      if (d.exercicios.every((x) => seriesFeitas(x) >= x.series)) aviso('Todas as séries feitas.' + (d.cardio && !SESS.cardio.fim.feito ? ' Falta o cardio do fim.' : ''));
+      if (d.exercicios.every((x) => seriesFeitas(x) >= x.series)) aviso('Todas as séries feitas.' + (d.cardio && d.cardio.fim.min > 0 && !SESS.cardio.fim.feito ? ' Falta o cardio do fim.' : ''));
     };
   }
 
@@ -969,12 +976,12 @@
       '<div class="tr-cab"><button class="qd" data-ir="inicio" aria-label="Voltar ao início"><svg class="ic"><use href="#i-voltar"/></svg></button>' +
       '<div class="meio">' + SIG[d.dia] + ' · ' + br(SESS.data) + '</div><span class="qd" style="visibility:hidden"></span></div>' +
       '<div class="eb" style="margin-top:18px">Ar livre</div><div class="tr-nome">' + esc(tit(d)) + '</div>' +
-      '<div class="alfred" style="margin-top:12px">Uma vez por mês, tiros; nos outros domingos, ritmo de conversa.</div>' +
+      '<div class="alfred" style="margin-top:12px">' + (d.descanso ? 'Dia livre. Se quiser se mexer, registre aqui uma caminhada, corrida ou trilha.' : 'Uma vez por mês, tiros; nos outros domingos, ritmo de conversa.') + '</div>' +
       '<label class="rot">Atividade</label><div class="chips">' + chips + '</div>' +
       '<div class="alfred" id="alvo" style="margin-top:12px">' + (alvo ? 'Alvo: ' + esc(alvo.alvo) : 'Escolha a atividade.') + '</div>' +
       '<div class="grade"><div><label class="rot">Distância</label><div class="campo"><input id="p-km" inputmode="decimal" value="' + (p.km != null ? fmt(p.km) : '') + '" placeholder="0"><span>km</span></div></div>' +
       '<div><label class="rot">Tempo</label><div class="campo"><input id="p-min" inputmode="numeric" value="' + (p.min != null ? fmt(p.min) : '') + '" placeholder="0"><span>min</span></div></div></div>' +
-      canelaHtml() +
+      (d.descanso ? '' : canelaHtml()) +
       '<label class="rot">Observações</label><textarea class="inp" id="notas">' + esc(SESS.notas) + '</textarea>' +
       '<button class="btn" id="encerrar" style="margin-top:18px">' + (SESS.fim ? 'Salvar alterações' : 'Encerrar') + '</button>';
     const pat = () => { SESS.patrulha = SESS.patrulha || {}; return SESS.patrulha; };
@@ -1079,9 +1086,9 @@
       h += '<table class="tabela" style="margin-top:14px"><tr><td>Atividade</td><td>' + esc(tp ? tp.nome : '–') + '</td></tr><tr><td>Distância</td><td>' + (p.km != null ? fmt(p.km) + ' km' : '–') + '</td></tr><tr><td>Tempo</td><td>' + (p.min != null ? fmt(p.min) + ' min' : '–') + '</td></tr><tr><td>Canela</td><td>' + (s.canela != null ? s.canela + '/10' : '–') + '</td></tr></table>';
     } else {
       h += '<table class="tabela" style="margin-top:14px"><tr><th>Exercício</th><th>Séries</th></tr>';
-      if (d.cardio) h += '<tr><td>Cardio começo</td><td>' + textoCardio(s.cardio.inicio) + '</td></tr>';
+      if (d.cardio && d.cardio.inicio.min > 0) h += '<tr><td>Cardio começo</td><td>' + textoCardio(s.cardio.inicio) + '</td></tr>';
       exDe(s).forEach((ex) => { h += '<tr><td>' + esc((exEf(ex, s.ex[ex.id]).orig ? exEf(ex, s.ex[ex.id]).nome + ' (no lugar de ' + ex.nome + ')' : ex.nome)) + '</td><td>' + (esc(textoSeries(ex, s.ex[ex.id] && s.ex[ex.id].series)) || '–') + '</td></tr>'; });
-      if (d.cardio) h += '<tr><td>Cardio fim</td><td>' + textoCardio(s.cardio.fim) + '</td></tr>';
+      if (d.cardio && d.cardio.fim.min > 0) h += '<tr><td>Cardio fim</td><td>' + textoCardio(s.cardio.fim) + '</td></tr>';
       if (s.canela != null) h += '<tr><td>Canela</td><td>' + s.canela + '/10</td></tr>';
       h += '</table>';
     }
@@ -1125,8 +1132,8 @@
     L.push('RITMO · RELATÓRIO SEMANAL DE TREINO');
     L.push('Semana: ' + br(iniIso) + ' a ' + br(fimIso) + '/' + ini.getFullYear());
     const feitos = E.plano.dias.filter((d) => ss.some((s) => s.dia === d.id));
-    const faltou = E.plano.dias.filter((d) => !ss.some((s) => s.dia === d.id));
-    L.push('Treinos feitos: ' + feitos.length + ' de 7' + (faltou.length ? ' · faltou: ' + faltou.map((d) => SIG[d.dia] + ' ' + tit(d)).join(', ') : ''));
+    const faltou = E.plano.dias.filter((d) => !d.descanso && !ss.some((s) => s.dia === d.id));
+    L.push('Treinos feitos: ' + feitos.length + ' de ' + diasDeTreino() + (faltou.length ? ' · faltou: ' + faltou.map((d) => SIG[d.dia] + ' ' + tit(d)).join(', ') : ''));
 
     const ckSem = E.checkins.filter((c) => c.data <= fimIso);
     if (ckSem.length) {
@@ -1207,6 +1214,7 @@
   let RASC = null, DIA_ED = 'seg';
   const TIPOS = [['carga', 'Carga × reps'], ['tempo', 'Tempo (s)'], ['distancia', 'Carga × metros'], ['check', 'Só marcar']];
   const EQUIPS = [['barra', 'Barra'], ['halter', 'Halter'], ['maquina', 'Máquina'], ['polia', 'Polia'], ['corpo', 'Peso do corpo']];
+  const NOME_EQUIP = Object.fromEntries(EQUIPS);
   /* grupo muscular: o campo `grupo` do exercício manda; sem ele, deduz pelo nome (só para o painel) */
   const GRUPOS = [['peito', 'Peito'], ['costas', 'Costas'], ['ombros', 'Ombros'], ['biceps', 'Bíceps'], ['triceps', 'Tríceps'],
     ['pernas', 'Pernas'], ['gluteos', 'Glúteos'], ['core', 'Core'], ['outros', 'Outros']];
@@ -1243,6 +1251,7 @@
       '<div class="ed-barra"><select class="inp" id="ed-plano">' + planos + '</select>' +
       (ativo ? '<span class="selo">PLANO ATIVO</span>' : '<button class="btn peq" id="ed-ativar">Ativar este plano</button>') +
       '<button class="btn sec peq" id="ed-duplicar">Duplicar</button>' +
+      '<button class="btn sec peq" id="ed-colar">Colar treino em texto</button>' +
       (!ativo ? '<button class="btn sec peq" id="ed-excluir">Excluir</button>' : '') + '</div>' +
       '<label class="rot">Nome do plano</label><input class="inp" data-p="nome" value="' + esc(P.nome || '') + '">' +
       '<h2>Dia</h2><div class="chips">' + dias + '</div>' +
@@ -1341,6 +1350,10 @@
         const ult = app.querySelectorAll('.ed-ex'); if (ult.length) ult[ult.length - 1].querySelector('[data-k="nome"]').focus();
         return;
       }
+      if (t.id === 'ed-colar') {
+        if (RASC.sujo) { aviso('Salve ou descarte as alterações antes.'); return; }
+        ir('colar'); return;
+      }
       if (t.id === 'ed-descartar') { RASC = null; telaPlano(); aviso('Alterações descartadas.'); return; }
       if (t.id === 'ed-salvar') { salvarPlano(); return; }
       if (t.id === 'ed-ativar') {
@@ -1378,6 +1391,68 @@
     RASC = { id: RASC.id, plano: clone(P), sujo: false };
     aviso(RASC.id === E.planoAtivo ? 'Plano salvo. Os outros aparelhos recebem na hora ou na próxima abertura.' : 'Plano salvo.');
     telaPlano();
+  }
+
+  /* ---------- colar treino em texto (feito à mão ou por uma IA) ----------
+     O texto vira um plano NOVO: o plano atual e o histórico ficam como estão. Leitor em texto-plano.js. */
+  let COLAR = '';
+  function linhaPrevia(ex) {
+    const r = ex.min === ex.max ? ex.min : ex.min + '-' + ex.max;
+    const q = ex.tipo === 'tempo' ? r + ' s' : ex.tipo === 'check' ? 'marcar' : ex.tipo === 'distancia' ? r + ' m' : r + ' reps';
+    const eq = ex.equip ? NOME_EQUIP[ex.equip] || ex.equip : '';
+    return (ex.principal ? '★ ' : '') + ex.nome + ' · ' + ex.series + ' × ' + q + (ex.descanso ? ' · ' + ex.descanso + ' s' : '') + (eq ? ' · ' + eq : '');
+  }
+  function telaColar() {
+    const TP = window.TextoPlano;
+    app.innerHTML = '<h1>Colar treino</h1>' +
+      '<div class="alfred" style="margin-top:12px">Escreva ou cole o treino no formato do exemplo. Com uma IA (ChatGPT, Gemini, Claude): ' +
+      'copie a instrução abaixo, cole na IA junto com a foto ou o texto do treino e traga a resposta para cá.</div>' +
+      '<button class="btn sec" id="c-ia">Copiar instrução para a IA</button>' +
+      '<label class="rot" for="c-txt">Treino em texto</label>' +
+      '<textarea class="inp colar-txt" id="c-txt" rows="14" spellcheck="false" autocapitalize="off" placeholder="' + esc(TP.MODELO) + '">' + esc(COLAR) + '</textarea>' +
+      '<div class="rodape"><button class="btn sec" id="c-exemplo">Ver exemplo</button><button class="btn" id="c-ler">Ler treino</button></div>' +
+      '<div id="c-prev"></div>';
+    app.onclick = null; app.onchange = null;
+    app.oninput = (ev) => { if (ev.target.id === 'c-txt') { COLAR = ev.target.value; $('#c-prev').innerHTML = ''; } };
+    $('#c-ia').onclick = async () => { aviso(await copiar(TP.INSTRUCAO_IA) ? 'Instrução copiada. Cole na IA e mande o treino junto.' : 'Não consegui copiar.'); };
+    $('#c-exemplo').onclick = () => { if (COLAR.trim()) { aviso('Apague o texto para ver o exemplo.'); return; } COLAR = TP.MODELO; telaColar(); };
+    $('#c-ler').onclick = () => {
+      const r = TP.ler(COLAR, window.PLANO_PADRAO.patrulha);
+      const prev = $('#c-prev');
+      if (r.erros.length) {
+        prev.innerHTML = '<div class="erro">' + r.erros.map(esc).join('<br>') + '</div>' +
+          '<div class="alfred" style="margin-top:10px">Corrija essas linhas e toque de novo em "Ler treino". Nada foi salvo.</div>';
+        prev.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      const P = r.plano;
+      let h = '<h2>' + esc(P.nome) + '</h2><div class="alfred">' + esc(r.resumo) + '. Confira antes de salvar.' +
+        (r.ignoradas.length ? ' Ignorei ' + r.ignoradas.length + ' linha' + (r.ignoradas.length > 1 ? 's' : '') + ' de texto antes do primeiro dia.' : '') + '</div>';
+      P.dias.slice().sort((a, b) => ((a.dia + 6) % 7) - ((b.dia + 6) % 7)).forEach((d) => {
+        if (d.descanso) { h += '<div class="colar-dia folga"><b>' + SIG[d.dia] + '</b> descanso ou ar livre</div>'; return; }
+        h += '<div class="colar-dia"><b>' + SIG[d.dia] + ' · ' + esc(tit(d)) + '</b><ol>' +
+          (d.cardio && d.cardio.inicio.min ? '<li class="cardio">Cardio ' + d.cardio.inicio.min + ' min · ' + esc(d.cardio.inicio.como) + '</li>' : '') +
+          d.exercicios.map((ex) => '<li>' + esc(linhaPrevia(ex)) + '</li>').join('') +
+          (d.cardio && d.cardio.fim.min ? '<li class="cardio">Cardio ' + d.cardio.fim.min + ' min · ' + esc(d.cardio.fim.como) + '</li>' : '') + '</ol></div>';
+      });
+      h += '<button class="btn" id="c-usar">Salvar e usar este plano</button><button class="btn sec" id="c-guardar">Salvar sem ativar</button>' +
+        '<div class="alfred" style="margin-top:10px">Vira um plano novo. O plano de agora e os treinos já feitos continuam guardados em Planos.</div>';
+      prev.innerHTML = h;
+      const gravar = (ativar) => {
+        const id = novoId('plano');
+        P.atualizadoEm = Date.now();
+        if (ativar) E.sessoes.forEach(prepararSessao); // o histórico guarda a foto do plano antigo
+        E.planos[id] = P;
+        if (ativar) E.planoAtivo = id;
+        definirPlano(); salvar();
+        COLAR = ''; RASC = null;
+        aviso(ativar ? 'Plano salvo e ativo. Bom treino.' : 'Plano salvo em Planos.');
+        ir('plano/' + id);
+      };
+      $('#c-usar').onclick = () => gravar(true);
+      $('#c-guardar').onclick = () => gravar(false);
+      prev.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
   }
 
   /* ---------- painel web: estatísticas ---------- */
@@ -1478,7 +1553,7 @@
     const res = (s) => { prepararSessao(s); return s.resumo; };
     const somar = (l, k) => l.reduce((t, s) => t + (res(s)[k] || 0), 0);
     const diasCom = (l) => new Set(l.map((s) => s.data)).size;
-    const meta = E.meta.treinosSemana || E.plano.dias.length;
+    const meta = E.meta.treinosSemana || diasDeTreino();
     const cat = catalogoEx(todas);
 
     // ---- semana atual x mesmo ponto da semana passada
@@ -1638,9 +1713,11 @@
       '<div class="alfred">Seus treinos ficam no aparelho e na nuvem. O backup em arquivo é a garantia extra.</div>' +
       '<div class="grade" style="margin-bottom:12px">' + st(n, 'treinos salvos') + st(E.checkins.length, 'check-ins') + '</div>' +
       '<button class="btn" id="exp">Exportar backup</button>' +
+      '<button class="btn sec" id="b-colar">Colar treino em texto</button>' +
       '<button class="btn sec" id="imp">Importar backup ou plano</button><input type="file" id="arq" accept=".json,application/json" hidden>' +
       '<h2>Sobre as cargas</h2><div class="alfred">Halter: anote a carga de <b>um</b> halter. Barra: o total com as anilhas. Máquina e polia: o número do pino ou a carga indicada, sempre do mesmo jeito.</div>' +
       '<div class="assin">RITMO · ' + esc(E.plano.nome || 'PLANO') + '</div>';
+    $('#b-colar').onclick = () => ir('colar');
     $('#b-nome-ok').onclick = () => { E.meta.nome = $('#b-nome').value.trim().slice(0, 24); salvar(); aviso('Nome salvo.'); };
     $('#sinc').onclick = async () => { await window.Nuvem.enviarAgora(); telaBackup(); };
     $('#sair').onclick = () => modal('Sair da conta?', '<div class="alfred">Os dados ficam guardados na nuvem. Para voltar, basta entrar de novo.' +
