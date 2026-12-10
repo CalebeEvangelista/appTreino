@@ -227,21 +227,22 @@
     const unid = ex.tipo === 'distancia' ? ' m' : ' reps';
     const { ref, naRef, acima, temValida } = referencia(ex, f);
     const bateu = naRef.every((r) => r >= ex.max);
-    const obs = acima.length ? ' (' + acima.map((s) => fmt(num(s.kg)) + '×' + fmt(num(s.reps))).join(', ') + ' ficou abaixo da faixa)' : '';
+    const obs = acima.length ? ' (' + acima.map((s) => fmt(num(s.kg) * fatorKg(ex)) + '×' + fmt(num(s.reps))).join(', ') + ' ficou abaixo da faixa)' : '';
     if (!ref) { // peso do corpo, sem anilha
       if (bateu) return { acao: 'subir', texto: 'Bateu ' + ex.max + unid + ' em todas: acrescente uma anilha leve ou use a versão mais difícil.' };
       return { acao: 'manter', texto: 'Peso do corpo: buscar ' + ex.max + unid + ' em todas.' };
     }
-    if (!temValida) return { acao: 'manter', texto: 'Abaixo de ' + ex.min + unid + ' com ' + fmt(ref) + ' kg: manter. Se repetir na próxima, reduzir 5%.' };
+    if (!temValida) return { acao: 'manter', texto: 'Abaixo de ' + ex.min + unid + ' com ' + fmt(ref * fatorKg(ex)) + ' kg: manter. Se repetir na próxima, reduzir 5%.' };
     if (bateu) {
       const folga = Math.min.apply(null, naRef) - ex.max;
       const passos = ex.tipo !== 'distancia' && folga >= 2 ? 2 : 1;
       let novo = ref;
       for (let k = 0; k < passos; k++) novo += degrau(ex.equip, novo);
-      const porque = passos > 1 ? 'Passou ' + folga + unid + ' do topo com ' + fmt(ref) + ' kg: subir dois degraus, para ' : 'Bateu ' + ex.max + unid + ' com ' + fmt(ref) + ' kg: subir para ';
-      return { acao: 'subir', kg: novo, texto: porque + fmt(novo) + ' kg.' + obs };
+      const fk = fatorKg(ex);
+      const porque = passos > 1 ? 'Passou ' + folga + unid + ' do topo com ' + fmt(ref * fk) + ' kg: subir dois degraus, para ' : 'Bateu ' + ex.max + unid + ' com ' + fmt(ref * fk) + ' kg: subir para ';
+      return { acao: 'subir', kg: novo, texto: porque + fmt(novo * fk) + ' kg.' + obs };
     }
-    return { acao: 'manter', texto: 'Manter ' + fmt(ref) + ' kg e buscar ' + ex.max + unid + (naRef.length < f.length ? ' em todas as séries com essa carga.' : ' em todas.') + obs };
+    return { acao: 'manter', texto: 'Manter ' + fmt(ref * fatorKg(ex)) + ' kg e buscar ' + ex.max + unid + (naRef.length < f.length ? ' em todas as séries com essa carga.' : ' em todas.') + obs };
   }
 
   function textoSeries(ex, series) {
@@ -251,7 +252,7 @@
       if (ex.tipo === 'tempo') return fmt(num(s.reps)) + 's';
       if (ex.tipo === 'check') return 'feito';
       if (ex.tipo === 'distancia') return (num(s.kg) ? fmt(num(s.kg)) + 'kg×' : '') + fmt(num(s.reps)) + 'm';
-      return (num(s.kg) !== null ? fmt(num(s.kg)) + '×' : '') + fmt(num(s.reps));
+      return (num(s.kg) !== null ? fmt(num(s.kg) * fatorKg(ex)) + '×' : '') + fmt(num(s.reps));
     }).join(' · ');
   }
   const prescricao = (ex) => {
@@ -269,6 +270,9 @@
      O "índice do nutricionista" (carga × reps ÷ 40, adotado em 03/12/2026) continua calculado, à parte.
      Halter conta os dois (exceto os feitos com um só); "cada perna/lado" conta os dois lados; peso do corpo fica fora. */
   const UM_HALTER = new Set(['seg-triceps-frances', 'sab-stiff-uni']);
+  /* Peso total na tela: o registro continua guardando o valor POR halter (progressão e índice não mudam).
+     Halter conta os dois, exceto os feitos com um só. */
+  const fatorKg = (ex) => (ex.equip === 'halter' && !ex.umHalter && !UM_HALTER.has(ex.id)) ? 2 : 1;
   const TETO_MIN = 150;
   function indiceNutri(s) {
     let total = 0;
@@ -754,7 +758,8 @@
     if (ex.tipo === 'tempo') {
       h += '<div class="tr-nums um">' + campoNum('v-reps', 'segundos', num(s.reps), ph.reps != null ? ph.reps : ex.min, 'numeric') + '</div>';
     } else {
-      h += '<div class="tr-nums">' + campoNum('v-kg', ex.equip === 'halter' ? 'kg (1 halter)' : 'kg', num(s.kg), kgP, 'decimal') +
+      const f = fatorKg(ex);
+      h += '<div class="tr-nums">' + campoNum('v-kg', f > 1 ? 'kg (total)' : 'kg', num(s.kg) === null ? null : num(s.kg) * f, kgP == null ? null : kgP * f, 'decimal') +
         campoNum('v-reps', ex.tipo === 'distancia' ? 'metros' : 'reps', num(s.reps), ph.reps, 'numeric') + '</div>';
     }
     let dica = 'Alvo ' + ex.series + ' × ' + faixa + (ex.tipo === 'tempo' ? ' s' : ex.tipo === 'distancia' ? ' m' : '');
@@ -826,7 +831,8 @@
         const el = $('#' + stp.dataset.step), dir = +stp.dataset.d;
         let v = num(el.value); if (v === null) v = num(el.placeholder); if (v === null) v = 0;
         let passo = 1;
-        if (el.id === 'v-kg') passo = degrau(p.ex && exEf(p.ex, SESS.ex[p.ex.id]).equip, dir > 0 ? v : Math.max(0, v - 0.01));
+        if (el.id === 'v-kg' && p.ex) { const exE = exEf(p.ex, SESS.ex[p.ex.id]); passo = degrau(exE.equip, dir > 0 ? v : Math.max(0, v - 0.01)) * fatorKg(exE); }
+        else if (el.id === 'v-kg') passo = degrau(undefined, dir > 0 ? v : Math.max(0, v - 0.01));
         if (el.id === 'v-reps' && p.ex && (p.ex.tipo === 'tempo' || p.ex.tipo === 'distancia')) passo = 5;
         if (el.id === 'v-vel') passo = 0.5;
         el.value = fmt(Math.max(0, Math.round((v + dir * passo) * 100) / 100));
@@ -865,7 +871,7 @@
         const el = $('.tr-nums'); el.classList.add('treme'); setTimeout(() => el.classList.remove('treme'), 400);
         aviso(ex.tipo === 'tempo' ? 'Informe os segundos.' : 'Informe as repetições.'); $('#v-reps').focus(); return;
       }
-      if (ex.tipo !== 'tempo') s.kg = valor('v-kg');
+      if (ex.tipo !== 'tempo') { const vk = valor('v-kg'); s.kg = vk === null ? null : vk / fatorKg(exEf(ex, r)); }
       s.reps = reps; s.feito = true; s.hora = Date.now();
       persistir(SESS);
       if (ja) { aviso('Série atualizada.'); redesenha(); return; }
@@ -1037,7 +1043,7 @@
         if (!ants.length) return false;
         return atual > Math.max.apply(null, ants.map((o) => maxKg(regDe(o, ch))));
       });
-      if (recs.length) extra += '<h2>Recordes de carga</h2>' + recs.map((ex) => '<div class="rl"><span>' + esc((exEf(ex, s.ex[ex.id]).orig ? exEf(ex, s.ex[ex.id]).nome + ' (no lugar de ' + ex.nome + ')' : ex.nome)) + '</span><span><b>' + fmt(maxKg(s.ex[ex.id])) + ' kg</b></span></div>').join('');
+      if (recs.length) extra += '<h2>Recordes de carga</h2>' + recs.map((ex) => '<div class="rl"><span>' + esc((exEf(ex, s.ex[ex.id]).orig ? exEf(ex, s.ex[ex.id]).nome + ' (no lugar de ' + ex.nome + ')' : ex.nome)) + '</span><span><b>' + fmt(maxKg(s.ex[ex.id]) * fatorKg(exEf(ex, s.ex[ex.id]))) + ' kg</b></span></div>').join('');
     }
     app.innerHTML = '<div class="eb">Treino concluído · ' + SIG[deIso(s.data).getDay()] + ' ' + br(s.data) + '</div>' +
       '<h1 style="margin-top:8px">' + esc(focoDe(s)) + '</h1><div class="alfred" style="margin-top:12px">' + esc(sorteia(FALAS_FIM)) + '</div>' +
@@ -1109,7 +1115,7 @@
     const ss = E.sessoes.filter((s) => regDe(s, exId) && regDe(s, exId).series.some((x) => x.feito)).sort(ordemSessao);
     const ex = ss.length ? exEf(o.ex, regDe(ss[0], exId)) : o.ex;
     const R = (s) => regDe(s, exId);
-    const val = (s) => ex.tipo === 'tempo' ? Math.max.apply(null, R(s).series.filter((x) => x.feito).map((x) => num(x.reps) || 0)) : maxKg(R(s));
+    const val = (s) => ex.tipo === 'tempo' ? Math.max.apply(null, R(s).series.filter((x) => x.feito).map((x) => num(x.reps) || 0)) : maxKg(R(s)) * fatorKg(ex);
     const unid = ex.tipo === 'tempo' ? 's' : 'kg';
     const pts = ss.map((s) => ({ d: s.data, v: val(s) }));
     let topo = '';

@@ -172,8 +172,13 @@ select.inp{appearance:auto}
 /* ---------- cronômetro ---------- */
 .timer{position:fixed;left:12px;right:12px;bottom:calc(var(--nav-h) + 10px);z-index:9;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line2);padding:10px 10px 14px 16px;box-shadow:0 12px 40px rgba(0,0,0,.6);max-width:620px;margin:0 auto}
 .timer::before{content:"";position:absolute;left:-6px;top:-6px;width:14px;height:14px;border:0 solid var(--amber);border-width:2px 0 0 2px}
-body.em-treino .timer{bottom:calc(var(--nav-h) + 92px)}
 body.sem-nav .timer{bottom:calc(12px + env(safe-area-inset-bottom))}
+#atualizacao{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 8px);z-index:30;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--amber);padding:10px 12px;box-shadow:0 12px 40px rgba(0,0,0,.6);max-width:620px;margin:0 auto}
+#atualizacao[hidden]{display:none}
+.at-texto{flex:1;min-width:0;font-family:var(--cond);font-size:14px;letter-spacing:.02em;color:var(--text)}
+.at-botao{min-height:40px;padding:0 14px;border:0;background:var(--amber);color:#111;font-family:var(--cond);font-size:15px;letter-spacing:.12em;text-transform:uppercase}
+.at-botao[hidden]{display:none}
+.at-botao:disabled{opacity:.6}
 .timer-info{flex:1;min-width:0}
 .timer-rotulo{font-family:var(--cond);font-size:12px;letter-spacing:.2em;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase}
 .timer-tempo{font-family:var(--cond);font-size:34px;font-weight:700;line-height:1.05;color:var(--amber)}
