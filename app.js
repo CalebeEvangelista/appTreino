@@ -56,7 +56,39 @@
     Object.keys(n.planos).forEach((id) => { if (!n.planos[id].nome) n.planos[id].nome = 'Meu treino'; });
     E = n; definirPlano();
     E.sessoes.forEach((x) => { if (x.fim) prepararSessao(x); }); // fixa a foto do plano antes de qualquer edição
+    migrarPlano();
     return E;
+  }
+  /* ---------- troca do plano padrão (edicao) ----------
+     Quando data.js traz uma edição nova do plano, o plano "bruce" do usuário é trocado por ela (o nome fica).
+     Os ids que continuam iguais mantêm o histórico e a carga.
+     v2 (14/12/2026): "seg-supino-incl-halter" passou de halter para barra. O registro de halter guarda o valor POR
+     halter, e o Calebe já fazia esse supino com barra digitando o total; por isso os registros antigos dobram uma
+     vez (marca barraX2) e a foto do treino passa a ser barra: a tela mostra o mesmo número e a progressão continua. */
+  let MIGROU = false, AVISO_PLANO = false;
+  const MIGRA_BARRA = ['seg-supino-incl-halter'];
+  function migrarSessao(s) {
+    let mudou = false;
+    MIGRA_BARRA.forEach((id) => {
+      const r = s && s.ex && s.ex[id];
+      if (!r || r.barraX2 || r.var) return;
+      const ex = exDe(s).find((x) => x.id === id);
+      if (!ex || ex.equip !== 'halter') return;
+      r.series.forEach((x) => { const k = num(x.kg); if (k !== null) x.kg = k * 2; });
+      if (s.foto) { const fx = s.foto.exercicios.find((x) => x.id === id); if (fx) fx.equip = 'barra'; }
+      r.barraX2 = true; s.resumo = null; mudou = true;
+    });
+    if (mudou) { if (s.fim) prepararSessao(s); MIGROU = true; }
+    return mudou;
+  }
+  function migrarPlano() {
+    const P0 = window.PLANO_PADRAO, atual = E.planos[PLANO_BASE];
+    E.sessoes.forEach(migrarSessao); // antes da troca: treino sem foto ainda lê o plano antigo
+    if (!atual || (atual.edicao || 1) >= (P0.edicao || 1)) return;
+    const novo = clone(P0);
+    novo.nome = atual.nome || novo.nome; novo.atualizadoEm = Date.now();
+    E.planos[PLANO_BASE] = novo; definirPlano();
+    MIGROU = true; AVISO_PLANO = true;
   }
   function estadoInicial() { return normalizar({ plano: clone(window.PLANO_PADRAO) }); }
   function lerLegado() {
@@ -117,6 +149,9 @@
       E.checkins.sort((a, b) => (a.data < b.data ? -1 : 1));
     }
     definirPlano();
+    // dado vindo de um aparelho com o app antigo: aplica a mesma troca de plano e o ajuste do supino
+    if (t === 'p' && id === PLANO_BASE) migrarPlano();
+    if (t === 's' && dado) { const x = E.sessoes.find((q) => q.id === id); if (x) migrarSessao(x); }
   }
 
   const diaPorId = (id) => E.plano.dias.find((d) => d.id === id);
@@ -174,7 +209,7 @@
     return sess.ex[ex.id];
   }
   const temAtividade = (s) => !!(s.fim || s.patrulha || s.cardio && (s.cardio.inicio.feito || s.cardio.fim.feito) ||
-    Object.values(s.ex).some((r) => r.series.some((x) => x.feito)));
+    Object.values(s.ex).some((r) => r.series.some((x) => x.feito) || (r.testes || []).length));
   const ordemSessao = (a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : (a.inicio || 0) - (b.inicio || 0));
 
   function anteriorEx(exId, sess) {
@@ -245,6 +280,14 @@
     return { acao: 'manter', texto: 'Manter ' + fmt(ref * fatorKg(ex)) + ' kg e buscar ' + ex.max + unid + (naRef.length < f.length ? ' em todas as séries com essa carga.' : ' em todas.') + obs };
   }
 
+  /* CARGA TESTE (14/12/2026): séries de aquecimento ou para achar a carga, guardadas em r.testes = [{ kg, reps, hora }].
+     Ficam fora das séries do plano, da progressão, do volume e dos recordes; aparecem no treino, no histórico e no relatório. */
+  let MODO = { ex: null, teste: false };
+  function textoTestes(ex, r) {
+    const l = (r && r.testes) || [];
+    return l.map((s) => (ex.tipo === 'distancia' ? (num(s.kg) ? fmt(num(s.kg)) + 'kg×' : '') + fmt(num(s.reps)) + 'm'
+      : (num(s.kg) !== null ? fmt(num(s.kg) * fatorKg(ex)) + '×' : '') + fmt(num(s.reps)))).join(' · ');
+  }
   function textoSeries(ex, series) {
     const f = (series || []).filter((s) => s.feito);
     if (!f.length) return '';
@@ -469,7 +512,7 @@
   window.addEventListener('popstate', rota);
   function marcarNav(v) {
     const sel = { inicio: 'inicio', treino: 'treino', resumo: 'treino', painel: 'painel', estatisticas: 'painel', evolucao: 'painel',
-      historico: 'historico', sessao: 'historico', relatorio: 'historico', plano: 'plano', backup: 'backup' }[v] || 'inicio';
+      historico: 'historico', sessao: 'historico', relatorio: 'historico', plano: 'plano', backup: 'backup', questionario: 'questionario' }[v] || 'inicio';
     document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('sel', a.dataset.nav === sel));
   }
   function rota() {
@@ -487,7 +530,7 @@
     app.onclick = (ev) => { const i = ev.target.closest('[data-ir]'); if (i) ir(i.dataset.ir); };
     app.oninput = null; app.onchange = null;
     window.scrollTo(0, 0);
-    if (['resumo', 'sessao', 'relatorio', 'backup', 'evolucao'].includes(v)) cl.add('estreito');
+    if (['resumo', 'sessao', 'relatorio', 'backup', 'evolucao', 'questionario'].includes(v)) cl.add('estreito');
     if (v === 'treino') {
       const dia = a || diaDaSemana(new Date().getDay()).id;
       return telaTreino(dia, b);
@@ -500,6 +543,7 @@
     if (v === 'backup') return telaBackup();
     if (v === 'plano') return telaPlano(a);
     if (v === 'colar') return telaColar();
+    if (v === 'questionario') return telaQuestionario(a);
     if (v === 'estatisticas' || v === 'painel') {
       try { return telaEstatisticas(); } catch (e) {
         console.error(e);
@@ -609,11 +653,42 @@
       nota +
       '<h2>Semana</h2><div class="in-dias">' + dias + '</div>' +
       '<div class="in-atalhos"><button class="btn sec" data-ir="relatorio">Relatório</button><button class="btn sec" data-ir="plano">Planos</button></div>' +
+      '<button class="btn sec in-quest" data-ir="questionario">Questionário para o personal</button>' +
       '</div></div>' +
       '<div class="assin">O RESULTADO FALA.</div>';
     const ck = $('#in-ck');
     if (ck) ck.onclick = () => abrirCheckin(telaInicio);
-    perguntaSegunda();
+    if (!abrirPrimeiroAcesso()) perguntaSegunda();
+  }
+
+  /* ---------- questionário de primeiro acesso (questionario.js) ----------
+     Abre sozinho uma vez por abertura do app para conta sem treino registrado que não fez nem pulou o questionário.
+     Espera a primeira leitura da nuvem: em aparelho novo, o histórico ainda não chegou e a conta antiga pareceria nova. */
+  let NUVEM_LIDA = false, QUEST_ABERTO = false;
+  const primeiroAcesso = () => !!(UID && NUVEM_LIDA && !QUEST_ABERTO && window.Questionario && !E.meta.questionario && !E.sessoes.some(temAtividade));
+  function abrirPrimeiroAcesso() {
+    if (!primeiroAcesso() || !$('#modal').hidden) return false;
+    QUEST_ABERTO = true; ir('questionario'); return true;
+  }
+  function telaQuestionario(parte) {
+    try {
+      const ult = (k) => { const c = E.checkins.filter((x) => x[k] != null).slice(-1)[0]; return c ? c[k] : null; };
+      window.Questionario.tela({ app, uid: UID, esc, num, aviso, modal, copiar, compartilhar, ir,
+        sugestoes: { nome: nomeUsuario(), peso: ult('peso'), cintura: ult('cintura') },
+        pular: () => { E.meta.questionario = { pulado: hojeIso() }; salvar(); },
+        concluir: (r) => {
+          E.meta.questionario = { feito: hojeIso() };
+          if (!nomeUsuario()) E.meta.nome = String(r.nome || '').trim().slice(0, 24);
+          // conta nova: as medidas já valem como o primeiro check-in
+          if (!E.checkins.length) E.checkins.push({ data: hojeIso(), peso: r.peso, cintura: r.cintura == null ? null : r.cintura });
+          salvar();
+        } }, parte);
+    } catch (e) {
+      console.error(e);
+      app.innerHTML = '<h1>Questionário</h1><div class="alfred" style="margin-top:12px">Não consegui abrir o questionário. Feche e abra o app. Ele continua no Início e em Dados.</div>' +
+        '<button class="btn sec" id="q-sair">Ir para o início</button>';
+      $('#q-sair').onclick = () => ir('inicio');
+    }
   }
 
   /* ---------- pergunta de segunda (relatório da semana anterior) ---------- */
@@ -715,8 +790,9 @@
     app.innerHTML =
       '<div class="tr"><aside class="tr-lista"><div class="eb">' + esc(tit(d)) + (reposicao ? ' · reposição' : '') + '</div>' + listaPassosHtml(d, passos) + '</aside>' +
       '<div class="tr-principal">' +
-      '<div class="tr-cab"><button class="qd" data-ir="inicio" aria-label="Voltar ao início"><svg class="ic"><use href="#i-voltar"/></svg></button>' +
+      '<div class="tr-cab' + (p.tipo === 'ex' ? ' com-aj' : '') + '"><button class="qd" data-ir="inicio" aria-label="Voltar ao início"><svg class="ic"><use href="#i-voltar"/></svg></button>' +
       '<div class="meio" id="decorrido">' + esc(textoDecorrido()) + '</div>' +
+      (p.tipo === 'ex' ? '<button class="qd aj" id="tr-ajuda" aria-label="Como fazer este exercício">?</button>' : '') +
       '<button class="qd" id="tr-menu" aria-label="Mais opções"><svg class="ic"><use href="#i-mais"/></svg></button></div>' +
       '<div class="tr-seg">' + seg + '</div>' +
       '<div class="tr-foco">' + foco + '</div></div></div>';
@@ -746,8 +822,26 @@
       return h + '<div class="tr-dica">' + esc(prescricao(ex)) + '</div>' + proximoTexto(d, passos) +
         '<div class="tr-acao"><button class="btn" id="tr-ok">' + (s.feito ? 'Feito ✓ · desmarcar' : 'Marcar como feito <span aria-hidden="true">✓</span>') + '</button></div>';
     }
-    h += '<div class="tr-series">' + r.series.slice(0, ex.series).map((x, j) =>
-      '<button data-serie="' + j + '" class="' + (j === i ? 'atual ' : '') + (x.feito ? 'ok' : '') + '">' + (x.feito ? esc(textoSeries(ex, [x])) + ' ✓' : 'Série ' + (j + 1)) + '</button>').join('') + '</div>';
+    if (MODO.ex !== ex0.id) MODO = { ex: ex0.id, teste: false };
+    const comTeste = ex.tipo === 'carga' || ex.tipo === 'distancia';
+    const teste = comTeste && MODO.teste;
+    if (comTeste) h += '<div class="tr-modo"><button data-modo="teste" class="' + (teste ? 'sel' : '') + '">Carga teste</button>' +
+      '<button data-modo="trab" class="' + (teste ? '' : 'sel') + '">Carga de trabalho</button></div>';
+    const tt = textoTestes(ex, r);
+    if (tt) h += '<div class="tr-testes">Teste hoje: ' + (r.testes || []).map((x, j) =>
+      '<span>' + esc(textoTestes(ex, { testes: [x] })) + ' <button class="link" data-rmteste="' + j + '" aria-label="apagar teste">✕</button></span>').join(' · ') + '</div>';
+    h += '<div class="tr-series' + (teste ? ' apagado' : '') + '">' + r.series.slice(0, ex.series).map((x, j) =>
+      '<button data-serie="' + j + '" class="' + (j === i && !teste ? 'atual ' : '') + (x.feito ? 'ok' : '') + '">' + (x.feito ? esc(textoSeries(ex, [x])) + ' ✓' : 'Série ' + (j + 1)) + '</button>').join('') + '</div>';
+    if (teste) {
+      const ult = (r.testes || []).slice(-1)[0];
+      const f = fatorKg(ex);
+      h += '<div class="tr-nums">' + campoNum('v-kg', f > 1 ? 'kg teste (total)' : 'kg teste', null, ult && num(ult.kg) !== null ? num(ult.kg) * f : null, 'decimal') +
+        campoNum('v-reps', ex.tipo === 'distancia' ? 'metros' : 'reps', null, ult ? num(ult.reps) : null, 'numeric') + '</div>';
+      return h + '<div class="tr-dica"><b>Carga teste</b>: aquecimento ou série para achar a carga do dia. Fica anotada, mas não conta nas ' + ex.series +
+        ' séries do plano, na progressão nem nos recordes. Achou a carga? Toque em <b>Carga de trabalho</b>.' +
+        (ex.obs ? '<br><span class="tr-obs">' + esc(ex.obs) + '</span>' : '') + '</div>' + proximoTexto(d, passos) +
+        '<div class="tr-acao"><button class="btn sec" id="tr-ok">Anotar teste</button></div>';
+    }
     // proposta: o que já foi anotado; senão a série anterior de hoje, a última vez ou a sugestão de subir
     const ph = placeholders(ex, i, antS);
     const sg = antS ? sugestao(ex, antS.ex[ex0.id].series) : null;
@@ -766,6 +860,7 @@
     if (antS) dica += ' · última vez ' + esc(textoSeries(ex, antS.ex[ex0.id].series));
     if (sg) dica += '<br><b class="' + (sg.acao === 'subir' ? 'sobe' : '') + '">' + (sg.acao === 'subir' ? '▲ ' : '') + esc(sg.texto) + '</b>';
     else if (!antS) dica += '<br>' + (ex.orig ? 'Primeira vez nesta máquina: hoje você define a carga.' : 'Primeira vez: hoje você define a carga.');
+    if (ex.obs) dica += '<br><span class="tr-obs">' + esc(ex.obs) + '</span>';
     return h + '<div class="tr-dica">' + dica + '</div>' + proximoTexto(d, passos) +
       '<div class="tr-acao"><button class="btn" id="tr-ok">' + (s.feito ? 'Atualizar série' : 'Feito <span aria-hidden="true">✓</span>') + '</button>' +
       (s.feito ? '<button class="desfazer" id="tr-desfazer">desmarcar esta série</button>' : '') + '</div>';
@@ -787,8 +882,8 @@
   function focoCanela(d, passos) {
     let b = '';
     for (let i = 0; i <= 10; i++) b += '<button data-canela="' + i + '" class="' + (SESS.canela === i ? 'sel' : '') + '">' + i + '</button>';
-    return '<div class="eb">Dia de corrida</div><div class="tr-nome">Canela</div>' +
-      '<div class="alfred" style="margin-top:14px">Dor na canela durante ou depois da corrida (0 = nada, 10 = muita).</div>' +
+    return '<div class="eb">Acompanhar a canela</div><div class="tr-nome">Canela</div>' +
+      '<div class="alfred" style="margin-top:14px">Dor na canela hoje, no cardio ou depois dele (0 = nada, 10 = muita).</div>' +
       '<div class="escala">' + b + '</div>' + proximoTexto(d, passos) +
       '<div class="tr-acao"><button class="btn" id="tr-seguir">Continuar <span aria-hidden="true">▸</span></button></div>';
   }
@@ -824,8 +919,12 @@
       const irEl = t.closest('[data-ir]'); if (irEl) { ir(irEl.dataset.ir); return; }
       const ps = t.closest('[data-passo]');
       if (ps) { PASSO.k = +ps.dataset.passo; PASSO.i = null; redesenha(); return; }
+      const md = t.closest('[data-modo]');
+      if (md) { MODO.teste = md.dataset.modo === 'teste'; redesenha(); return; }
+      const rt = t.closest('[data-rmteste]');
+      if (rt && p.ex) { const rr = reg(SESS, p.ex); (rr.testes || []).splice(+rt.dataset.rmteste, 1); if (rr.testes && !rr.testes.length) delete rr.testes; persistir(SESS); redesenha(); return; }
       const sr = t.closest('[data-serie]');
-      if (sr) { PASSO.i = +sr.dataset.serie; redesenha(); return; }
+      if (sr) { PASSO.i = +sr.dataset.serie; MODO.teste = false; redesenha(); return; }
       const stp = t.closest('[data-step]');
       if (stp) {
         const el = $('#' + stp.dataset.step), dir = +stp.dataset.d;
@@ -842,6 +941,7 @@
       }
       const cn = t.closest('[data-canela]');
       if (cn) { SESS.canela = +cn.dataset.canela; persistir(SESS); redesenha(); return; }
+      if (t.closest('#tr-ajuda')) { comoFazer(p.ex); return; }
       if (t.closest('#tr-menu')) { menuTreino(d, passos, p); return; }
       if (t.closest('#tr-trocar')) { trocarMaquina(p.ex, redesenha); return; }
       if (t.closest('#tr-seguir')) { avancar(); return; }
@@ -866,6 +966,16 @@
       }
       const ex = p.ex, r = reg(SESS, ex), i = PASSO.i, s = r.series[i], ja = s.feito;
       if (ex.tipo === 'check') { s.feito = !s.feito; s.hora = Date.now(); persistir(SESS); if (s.feito) avancar(); else redesenha(); return; }
+      if (MODO.teste && MODO.ex === ex.id && (ex.tipo === 'carga' || ex.tipo === 'distancia')) {
+        const rT = valor('v-reps');
+        if (rT === null) { aviso(ex.tipo === 'distancia' ? 'Informe os metros.' : 'Informe as repetições.'); $('#v-reps').focus(); return; }
+        const kT = valor('v-kg');
+        r.testes = r.testes || [];
+        r.testes.push({ kg: kT === null ? null : kT / fatorKg(exEf(ex, r)), reps: rT, hora: Date.now() });
+        persistir(SESS); redesenha();
+        aviso('Teste anotado: ' + textoTestes(exEf(ex, r), { testes: r.testes.slice(-1) }) + '.');
+        return;
+      }
       const reps = valor('v-reps');
       if (reps === null) {
         const el = $('.tr-nums'); el.classList.add('treme'); setTimeout(() => el.classList.remove('treme'), 400);
@@ -880,6 +990,14 @@
       if (prox >= 0) { PASSO.i = prox; redesenha(); } else avancar();
       if (d.exercicios.every((x) => seriesFeitas(x) >= x.series)) aviso('Todas as séries feitas.' + (d.cardio && d.cardio.fim.min > 0 && !SESS.cardio.fim.feito ? ' Falta o cardio do fim.' : ''));
     };
+  }
+
+  // "?" do treino: explicação do exercício (guia.js). Se a máquina foi trocada, explica a troca;
+  // o aviso do plano (obs) vale só para o exercício original.
+  function comoFazer(ex0) {
+    const r = SESS.ex[ex0.id], ex = exEf(ex0, r);
+    modal(ex.nome, window.Guia.corpo(ex.nome, varId(r) || ex0.id, ex.orig ? '' : ex0.obs, esc), [{ rot: 'Fechar', cls: 'sec' }]);
+    $('#modal .caixa').insertAdjacentHTML('afterbegin', '<div class="eb" style="margin-bottom:6px">Como fazer</div>');
   }
 
   function trocarMaquina(ex, depois) {
@@ -940,7 +1058,7 @@
   function canelaHtml() {
     let b = '';
     for (let i = 0; i <= 10; i++) b += '<button data-canela="' + i + '" class="' + (SESS.canela === i ? 'sel' : '') + '">' + i + '</button>';
-    return '<h2>Canela</h2><div class="alfred">Dor na canela durante ou depois da corrida (0 = nada, 10 = muita).</div><div class="escala">' + b + '</div>';
+    return '<h2>Canela</h2><div class="alfred">Dor na canela hoje, no cardio ou depois dele (0 = nada, 10 = muita).</div><div class="escala">' + b + '</div>';
   }
 
   function placeholders(ex, i, ant) {
@@ -982,7 +1100,7 @@
       '<div class="tr-cab"><button class="qd" data-ir="inicio" aria-label="Voltar ao início"><svg class="ic"><use href="#i-voltar"/></svg></button>' +
       '<div class="meio">' + SIG[d.dia] + ' · ' + br(SESS.data) + '</div><span class="qd" style="visibility:hidden"></span></div>' +
       '<div class="eb" style="margin-top:18px">Ar livre</div><div class="tr-nome">' + esc(tit(d)) + '</div>' +
-      '<div class="alfred" style="margin-top:12px">' + (d.descanso ? 'Dia livre. Se quiser se mexer, registre aqui uma caminhada, corrida ou trilha.' : 'Uma vez por mês, tiros; nos outros domingos, ritmo de conversa.') + '</div>' +
+      '<div class="alfred" style="margin-top:12px">' + (d.descanso ? 'Dia livre. Se quiser se mexer, registre aqui uma caminhada, corrida ou trilha.' : 'Canela doendo: só caminhada ou trilha. Liberada (2 semanas com dor ≤ 2): corrida leve e, uma vez por mês, tiros.') + '</div>' +
       '<label class="rot">Atividade</label><div class="chips">' + chips + '</div>' +
       '<div class="alfred" id="alvo" style="margin-top:12px">' + (alvo ? 'Alvo: ' + esc(alvo.alvo) : 'Escolha a atividade.') + '</div>' +
       '<div class="grade"><div><label class="rot">Distância</label><div class="campo"><input id="p-km" inputmode="decimal" value="' + (p.km != null ? fmt(p.km) : '') + '" placeholder="0"><span>km</span></div></div>' +
@@ -1093,7 +1211,7 @@
     } else {
       h += '<table class="tabela" style="margin-top:14px"><tr><th>Exercício</th><th>Séries</th></tr>';
       if (d.cardio && d.cardio.inicio.min > 0) h += '<tr><td>Cardio começo</td><td>' + textoCardio(s.cardio.inicio) + '</td></tr>';
-      exDe(s).forEach((ex) => { h += '<tr><td>' + esc((exEf(ex, s.ex[ex.id]).orig ? exEf(ex, s.ex[ex.id]).nome + ' (no lugar de ' + ex.nome + ')' : ex.nome)) + '</td><td>' + (esc(textoSeries(ex, s.ex[ex.id] && s.ex[ex.id].series)) || '–') + '</td></tr>'; });
+      exDe(s).forEach((ex) => { h += '<tr><td>' + esc((exEf(ex, s.ex[ex.id]).orig ? exEf(ex, s.ex[ex.id]).nome + ' (no lugar de ' + ex.nome + ')' : ex.nome)) + '</td><td>' + (textoTestes(exEf(ex, s.ex[ex.id]), s.ex[ex.id]) ? '<span class="muted">teste ' + esc(textoTestes(exEf(ex, s.ex[ex.id]), s.ex[ex.id])) + '</span><br>' : '') + (esc(textoSeries(ex, s.ex[ex.id] && s.ex[ex.id].series)) || '–') + '</td></tr>'; });
       if (d.cardio && d.cardio.fim.min > 0) h += '<tr><td>Cardio fim</td><td>' + textoCardio(s.cardio.fim) + '</td></tr>';
       if (s.canela != null) h += '<tr><td>Canela</td><td>' + s.canela + '/10</td></tr>';
       h += '</table>';
@@ -1171,12 +1289,12 @@
         exDe(s).forEach((ex0) => {
           const r = s.ex[ex0.id], ex = exEf(ex0, r);
           const nomeL = ex.orig ? ex.nome + ' (no lugar de ' + ex.orig + ')' : ex.nome;
-          const feito = textoSeries(ex, r && r.series);
+          const feito = textoSeries(ex, r && r.series), tt = textoTestes(ex, r);
           if (ex.tipo === 'check') { L.push('- ' + nomeL + ': ' + (feito ? 'feito' : 'não feito')); return; }
-          if (!feito) { L.push('- ' + nomeL + ' [' + prescricao(ex).split(' · ')[0] + ']: não feito'); return; }
+          if (!feito) { L.push('- ' + nomeL + ' [' + prescricao(ex).split(' · ')[0] + ']: ' + (tt ? 'só carga teste ' + tt : 'não feito')); return; }
           const ant = anteriorEx(ex0.id, s);
           const sg = sugestao(ex, r.series);
-          let linha = '- ' + nomeL + ' [' + prescricao(ex).split(' · ')[0] + ']: ' + feito;
+          let linha = '- ' + nomeL + ' [' + prescricao(ex).split(' · ')[0] + ']: ' + (tt ? 'teste ' + tt + ' | trabalho ' : '') + feito;
           if (ant) linha += ' (antes, ' + br(ant.data) + ': ' + textoSeries(ex, ant.ex[ex0.id].series) + ')';
           if (sg) linha += ' → ' + sg.texto;
           L.push(linha);
@@ -1191,7 +1309,7 @@
     L.push('PRONTOS PARA SUBIR CARGA (' + subir.length + '):');
     L.push(subir.length ? subir.map((x) => '• ' + x).join('\n') : '• nenhum nesta semana');
     L.push('');
-    L.push('Regra usada: referência = a maior carga em que você bateu o piso da faixa (séries mais leves contam como aquecimento). Sobe quando todas as séries com essa carga batem o topo; 2+ reps acima do topo = dois degraus (barra +2,5 kg, halter +2 kg, máquina/polia +1 pino).');
+    L.push('Regra usada: referência = a maior carga em que você bateu o piso da faixa (séries mais leves contam como aquecimento; as marcadas como CARGA TESTE ficam fora da conta). Sobe quando todas as séries com essa carga batem o topo; 2+ reps acima do topo = dois degraus (barra +2,5 kg, halter +2 kg, máquina/polia +1 pino).');
     L.push('O resultado fala.');
     return L.join('\n');
   }
@@ -1719,11 +1837,13 @@
       '<div class="alfred">Seus treinos ficam no aparelho e na nuvem. O backup em arquivo é a garantia extra.</div>' +
       '<div class="grade" style="margin-bottom:12px">' + st(n, 'treinos salvos') + st(E.checkins.length, 'check-ins') + '</div>' +
       '<button class="btn" id="exp">Exportar backup</button>' +
+      '<button class="btn sec" id="b-quest">Questionário para o personal</button>' +
       '<button class="btn sec" id="b-colar">Colar treino em texto</button>' +
       '<button class="btn sec" id="imp">Importar backup ou plano</button><input type="file" id="arq" accept=".json,application/json" hidden>' +
       '<h2>Sobre as cargas</h2><div class="alfred">Halter: anote a carga de <b>um</b> halter. Barra: o total com as anilhas. Máquina e polia: o número do pino ou a carga indicada, sempre do mesmo jeito.</div>' +
       '<div class="assin">RITMO · ' + esc(E.plano.nome || 'PLANO') + '</div>';
     $('#b-colar').onclick = () => ir('colar');
+    $('#b-quest').onclick = () => ir('questionario');
     $('#b-nome-ok').onclick = () => { E.meta.nome = $('#b-nome').value.trim().slice(0, 24); salvar(); aviso('Nome salvo.'); };
     $('#sinc').onclick = async () => { await window.Nuvem.enviarAgora(); telaBackup(); };
     $('#sair').onclick = () => modal('Sair da conta?', '<div class="alfred">Os dados ficam guardados na nuvem. Para voltar, basta entrar de novo.' +
@@ -1825,9 +1945,9 @@
   /* ---------- partida: espera o login, carrega os dados do usuário e liga a nuvem ---------- */
   let redesenho = null;
   function aposMudancaRemota() {
-    salvarLocal();
+    if (MIGROU) { MIGROU = false; salvar(); } else salvarLocal(); // migração feita aqui sobe para a nuvem
     // não redesenha no meio de um treino ou de uma edição: os dados já estão no lugar, só a tela espera
-    if (['treino', 'plano'].includes(rotaAtual.v) || !$('#modal').hidden) return;
+    if (['treino', 'plano', 'questionario'].includes(rotaAtual.v) || !$('#modal').hidden) return;
     clearTimeout(redesenho); redesenho = setTimeout(rota, 150);
   }
   function partida() {
@@ -1839,11 +1959,17 @@
       if (!u) { window.Nuvem.desconectar(); UID = null; E.sessoes = []; E.checkins = []; telaLogin(); return; }
       if (UID === u.uid) return;
       carregarDoUsuario(u.uid);
+      NUVEM_LIDA = false; QUEST_ABERTO = false;
       if (nomeNovaConta && !E.meta.nome) { E.meta.nome = nomeNovaConta; salvarLocal(); }
       nomeNovaConta = '';
       window.Nuvem.conectar(u.uid, { documentos, aplicar, aoMudarRemoto: aposMudancaRemota,
-        aoStatus: () => { if (rotaAtual.v === 'backup') telaBackup(); } });
+        aoStatus: (s) => {
+          if (s === 'ok') { NUVEM_LIDA = true; if (rotaAtual.v === 'inicio') abrirPrimeiroAcesso(); } // 'ok' só vem depois de ler a nuvem
+          if (rotaAtual.v === 'backup') telaBackup();
+        } });
+      if (MIGROU) { MIGROU = false; salvar(); }
       rota();
+      if (AVISO_PLANO) { AVISO_PLANO = false; aviso('Ficha atualizada para o v2. Seu histórico continua.'); }
     });
   }
   partida();

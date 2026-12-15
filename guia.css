@@ -1,0 +1,11 @@
+/* Botão "?" do treino e janela "Como fazer" (guia.js). */
+.qd.aj{color:var(--amber);border-color:var(--amber-esc);font-family:var(--cond);font-weight:700;font-size:24px;line-height:1}
+.tr-cab.com-aj .meio{letter-spacing:.1em}
+.gu-mus{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.gu-mus span{border:1px solid var(--line2);padding:5px 9px;font-size:13px;color:#C4C8CE}
+.gu-mus span.p{border-color:var(--amber);color:var(--amber)}
+.gu-passos{list-style:none;margin:0;padding:0;counter-reset:gu}
+.gu-passos li{counter-increment:gu;position:relative;padding:11px 0 11px 36px;border-bottom:1px solid var(--line);font-size:15px;line-height:1.5}
+.gu-passos li::before{content:counter(gu);position:absolute;left:0;top:10px;font-family:var(--cond);font-size:20px;font-weight:700;color:var(--amber)}
+.gu-fonte{font-size:12px;color:var(--muted);margin-top:12px}
+.gu-vazio{color:var(--muted);line-height:1.5;padding:6px 0 2px}

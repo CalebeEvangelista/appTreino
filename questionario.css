@@ -1,0 +1,23 @@
+/* Ritmo · questionário de primeiro acesso. Usa as cores e os blocos do style.css. */
+.q-prog{display:flex;gap:4px;margin:8px 0 18px}
+.q-prog i{flex:1;height:4px;background:#2B2F35}
+.q-prog i.ok{background:var(--green)}
+.q-prog i.atual{background:var(--amber)}
+.q-campos{display:grid;grid-template-columns:1fr 1fr;gap:26px 12px;margin-top:22px}
+.q-campo{grid-column:1/-1;min-width:0}
+.q-campo.meio{grid-column:auto}
+.q-p{display:block;font-size:16px;font-weight:600;line-height:1.4;margin-bottom:10px}
+.q-p small{font-weight:400;font-size:13px;color:var(--muted);margin-left:4px}
+.q-dica{font-size:14px;line-height:1.5;color:var(--muted);margin:-4px 0 10px}
+.q-campo .chips button{min-height:44px;text-align:left}
+.q-campo .chips button.sel{background:rgba(245,165,36,.12)}
+.q-campo .q-sn button{flex:1;text-align:center}
+.q-erro{color:var(--red);font-size:14px;margin-top:8px}
+.q-campo.falta .inp,.q-campo.falta .campo input{border-color:var(--red)}
+.q-rodape{margin-top:30px}
+.q-rodape .btn{letter-spacing:.12em;padding:12px 8px}
+.q-medico{border:1px solid var(--red);background:rgba(224,103,90,.1);padding:14px;margin-top:16px;font-size:15px;line-height:1.5}
+textarea.inp.q-texto{min-height:52vh;font-size:14px;line-height:1.55}
+.in-quest{margin-top:10px}
+@media (min-width:600px){.q-campos{grid-template-columns:repeat(4,1fr)}}
+@media (min-width:900px) and (max-width:1279px){.lateral a[data-nav="questionario"]{font-size:11px;letter-spacing:.02em}}
